@@ -403,6 +403,19 @@ class PendingWaveformPeaks implements Exportable, MeasuresDuration, PackagesArti
                 throw MediaException::validation('Cannot read complete PCM frames.', 'filesystem');
             }
 
+            // Digital silence is common in recordings and is all the testing fake decodes, so we
+            // will skip unpacking a chunk of zero samples, which leaves only zero to compare.
+            if (strspn($bytes, "\0") === strlen($bytes)) {
+                foreach (array_keys($min) as $channel) {
+                    $min[$channel] = min($min[$channel], 0);
+                    $max[$channel] = max($max[$channel], 0);
+                }
+
+                $remaining -= $take;
+
+                continue;
+            }
+
             // The v format is unsigned little-endian 16-bit, independent of the host
             // byte order, so we will convert from two's complement explicitly.
             foreach (unpack('v*', $bytes) as $index => $unsigned) {
