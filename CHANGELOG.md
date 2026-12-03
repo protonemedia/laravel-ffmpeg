@@ -2,6 +2,11 @@
 
 All Notable changes to `pbmedia/laravel-ffmpeg` will be documented in this file
 
+## [Unreleased](https://github.com/protonemedia/laravel-ffmpeg/compare/9.0.7...main)
+
+* Add `FFMpeg::fake()`, which answers FFmpeg and FFprobe without the binaries, describes inputs with `FFMpeg::video()`, `audio()`, `image()`, `metadata()`, and `failure()`, and writes placeholder outputs for every builder
+* Add the `assertSaved`, `assertSavedTimes`, `assertNotSaved`, and `assertNothingSaved` assertions, their `Queued` counterparts, and the `saved` and `queued` methods, which return `RecordedExport` instances
+
 ## 9.0.7 - 2026-11-26
 
 * Pass filter graphs longer than 16 KB to FFmpeg through a workspace file, so long chains such as thousands of `drawbox` filters no longer exceed the operating system's argument limit

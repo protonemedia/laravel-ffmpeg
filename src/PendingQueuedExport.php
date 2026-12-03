@@ -12,6 +12,7 @@ use ProtoneMedia\LaravelFFMpeg\Pipeline\Exportable;
 use ProtoneMedia\LaravelFFMpeg\Queue\ExportJob;
 use ProtoneMedia\LaravelFFMpeg\Queue\ExportPlan;
 use ProtoneMedia\LaravelFFMpeg\Queue\HlsBatchJob;
+use ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake;
 
 /**
  * An export that runs on the queue, as a single job or as a parallel HLS batch.
@@ -169,7 +170,16 @@ class PendingQueuedExport
      */
     public function save(?string $path = null): PendingDispatch
     {
-        return new PendingDispatch($this->job($path));
+        $job = $this->job($path);
+
+        FFMpegFake::active()?->recordQueued($this->plan->restore(), $path, [
+            'connection' => $this->connection,
+            'queue' => $this->queue,
+            'delay' => $this->delay,
+            'parallel' => $this->parallel,
+        ]);
+
+        return new PendingDispatch($job);
     }
 
     /**

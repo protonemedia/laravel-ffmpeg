@@ -189,6 +189,16 @@ class PendingHlsExport implements Exportable, MeasuresDuration, PackagesArtifact
     }
 
     /**
+     * Get the name of every variant and alternate rendition, in output order.
+     *
+     * @internal
+     */
+    public function variantNames(): array
+    {
+        return array_map(strval(...), array_keys($this->variants));
+    }
+
+    /**
      * Set the playlist type to "vod", "event" or "live".
      */
     public function playlistType(string $type): static

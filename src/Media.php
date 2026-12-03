@@ -295,6 +295,26 @@ class Media
     }
 
     /**
+     * Get the disk the media reads from.
+     *
+     * @internal
+     */
+    public function disk(): string|Filesystem
+    {
+        return $this->disk;
+    }
+
+    /**
+     * Get the disk key, local file, or input source the media reads from.
+     *
+     * @internal
+     */
+    public function source(): string|File|UploadedFile|InputSource
+    {
+        return $this->source;
+    }
+
+    /**
      * Get a stable hash that identifies the disk, source and input options.
      *
      * @internal

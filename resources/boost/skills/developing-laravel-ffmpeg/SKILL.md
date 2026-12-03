@@ -16,7 +16,7 @@ Version 9 has a new API. Code written for v8 or PHP-FFMpeg does not run, so writ
     - [Audio](references/audio.md): background music, mixing, loudness normalization, waveform peaks, and analysis.
     - [Streaming](references/streaming.md): HLS variants and encryption, fMP4, DASH, protected playback routes, and continuous HLS.
     - [Running exports](references/running-exports.md): results, failures, progress, events, timeouts, queued exports, job chains, and deleting outputs.
-    - [Testing](references/testing.md): inspecting commands, faking FFmpeg, faking queued exports, and checking the FFmpeg build.
+    - [Testing](references/testing.md): faking FFmpeg with `FFMpeg::fake()`, asserting saved and queued exports, simulating failures, inspecting commands, and checking the FFmpeg build.
     - [Upgrading from v8](references/upgrading.md): dependencies, and the v9 counterpart of each v8 format, filter, frame, HLS, playlist, progress, and exception call.
 2. For an option the reference does not show, read the matching `###` section of `vendor/pbmedia/laravel-ffmpeg/README.md`, then the method's docblock in `vendor/pbmedia/laravel-ffmpeg/src/`. To port a v8 call that the upgrading reference does not list, read the matching section of `vendor/pbmedia/laravel-ffmpeg/UPGRADE.md`.
 3. Choose encoders that the deployment's FFmpeg build includes, such as `libx264` and `aac`. The `php artisan ffmpeg:doctor --encoder=libx264` command checks the build.
@@ -32,3 +32,4 @@ Version 9 has a new API. Code written for v8 or PHP-FFMpeg does not run, so writ
 - The `save()` method returns a result, such as an `ExportResult` or `HlsExportResult`, not the builder. Read the outputs from `$result->file()` and `$result->files()`.
 - Queued exports read and write named disks that every worker can reach, and their callbacks are static closures that capture only scalars or arrays. The `queued()->save()` call returns Laravel's `PendingDispatch`, and the `QueuedExportCompleted` event delivers the outputs.
 - Failures throw `ProtoneMedia\LaravelFFMpeg\Exceptions\MediaException`, whose `phase`, `category`, and `diagnostics` properties explain the cause.
+- Test code that uses the package with `FFMpeg::fake()` and its `assertSaved` and `assertQueued` assertions, not with `Process::fake()` or a Mockery mock of the facade.

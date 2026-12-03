@@ -270,6 +270,16 @@ class PendingDashExport implements Exportable, MeasuresDuration, PackagesArtifac
     }
 
     /**
+     * Get the name of every representation, in output order.
+     *
+     * @internal
+     */
+    public function representationNames(): array
+    {
+        return array_map(strval(...), array_keys($this->representations));
+    }
+
+    /**
      * Ensure the given name is a simple path component.
      */
     protected function identifier(string $name): void

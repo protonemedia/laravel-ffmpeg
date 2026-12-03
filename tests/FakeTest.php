@@ -1,0 +1,533 @@
+<?php
+
+namespace ProtoneMedia\LaravelFFMpeg\Tests;
+
+use Closure;
+use Illuminate\Auth\GenericUser;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use InvalidArgumentException;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\ExpectationFailedException;
+use ProtoneMedia\LaravelFFMpeg\Events\ExportFailed;
+use ProtoneMedia\LaravelFFMpeg\Events\QueuedExportCompleted;
+use ProtoneMedia\LaravelFFMpeg\Exceptions\MediaException;
+use ProtoneMedia\LaravelFFMpeg\HlsVariant;
+use ProtoneMedia\LaravelFFMpeg\Http\HlsPresentation;
+use ProtoneMedia\LaravelFFMpeg\Media;
+use ProtoneMedia\LaravelFFMpeg\PendingFrame;
+use ProtoneMedia\LaravelFFMpeg\PendingHlsExport;
+use ProtoneMedia\LaravelFFMpeg\Progress;
+use ProtoneMedia\LaravelFFMpeg\Support\FFMpeg;
+use ProtoneMedia\LaravelFFMpeg\Support\Hls;
+use ProtoneMedia\LaravelFFMpeg\Testing\RecordedExport;
+
+class FakeTest extends TestCase
+{
+    /**
+     * Set up the test environment.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // The binaries do not exist, so any process the fake fails to answer fails the test.
+        config([
+            'app.key' => 'base64:'.base64_encode(random_bytes(32)),
+            'laravel-ffmpeg.ffmpeg.binaries' => $this->root.'/missing/ffmpeg',
+            'laravel-ffmpeg.ffprobe.binaries' => $this->root.'/missing/ffprobe',
+        ]);
+
+        Storage::fake('local');
+        Storage::put('uploads/intro.mp4', 'video');
+    }
+
+    /**
+     * Get the path of the given file on the local disk.
+     */
+    protected function path(string $file): string
+    {
+        return Storage::disk('local')->path($file);
+    }
+
+    /**
+     * Get the lines of the given text file on the local disk.
+     *
+     * @return list<string>
+     */
+    protected function lines(string $file): array
+    {
+        return explode("\n", trim(Storage::get($file)));
+    }
+
+    /**
+     * Get an HLS export of the intro with a 360p and a 720p variant.
+     */
+    protected function hls(float $segmentDuration = 4): PendingHlsExport
+    {
+        return FFMpeg::open('uploads/intro.mp4')
+            ->hls($segmentDuration)
+            ->variant('360p', fn (HlsVariant $variant) => $variant->resize(640, 360)->video(bitrate: '800k'))
+            ->variant('720p', fn (HlsVariant $variant) => $variant->resize(1280, 720)->video(bitrate: '2500k'));
+    }
+
+    public function test_probing_reads_the_described_metadata(): void
+    {
+        FFMpeg::fake([
+            'uploads/*.mp4' => FFMpeg::video(duration: 754.2, width: 1080, height: 1920, codec: 'hevc'),
+        ]);
+
+        $metadata = FFMpeg::open('uploads/intro.mp4')->probe();
+
+        $this->assertSame(754.2, $metadata->duration());
+        $this->assertSame(1080, $metadata->video()->width());
+        $this->assertSame(1920, $metadata->video()->height());
+        $this->assertSame('hevc', $metadata->video()->codec());
+        $this->assertSame(2, $metadata->audio()->channels());
+    }
+
+    public function test_undescribed_inputs_are_described_by_their_contents_or_extension(): void
+    {
+        Storage::put('music/song.mp3', 'audio');
+        Storage::put('logos/logo.png', UploadedFile::fake()->image('logo.png', 400, 120)->getContent());
+        Storage::put('captions/en.srt', "1\n00:00:00,000 --> 00:00:01,000\nHello\n");
+        Storage::put('logos/placeholder.jpg', 'image');
+
+        FFMpeg::fake();
+
+        $video = FFMpeg::open('uploads/intro.mp4')->probe();
+        $song = FFMpeg::open('music/song.mp3')->probe();
+        $logo = FFMpeg::open('logos/logo.png')->probe();
+        $captions = FFMpeg::open('captions/en.srt')->probe();
+        $placeholder = FFMpeg::open('logos/placeholder.jpg');
+
+        FFMpeg::open('uploads/intro.mp4')->export()->watermark($placeholder)->save('watermarked.mp4');
+
+        $this->assertSame(10.0, $video->duration());
+        $this->assertSame(1920, $video->video()->width());
+        $this->assertTrue($video->hasAudio());
+        $this->assertFalse($song->hasVideo());
+        $this->assertSame('mp3', $song->audio()->codec());
+        $this->assertSame(400, $logo->video()->width());
+        $this->assertSame(120, $logo->video()->height());
+        $this->assertSame('subtitle', $captions->streams()->first()->get('codec_type'));
+        $this->assertSame('mjpeg', $placeholder->probe()->video()->codec());
+        Storage::assertExists('watermarked.mp4');
+    }
+
+    public function test_uploaded_files_match_by_their_original_name_and_urls_by_their_url(): void
+    {
+        FFMpeg::fake([
+            'intro.mov' => FFMpeg::video(duration: 42),
+            'https://cdn.example.com/*' => FFMpeg::audio(duration: 3600),
+        ]);
+
+        $upload = FFMpeg::open(UploadedFile::fake()->create('intro.mov', 64, 'video/quicktime'))->probe();
+        $remote = FFMpeg::openUrl('https://cdn.example.com/podcast.mp3?token=secret')->probe();
+
+        $this->assertSame(42.0, $upload->duration());
+        $this->assertSame(3600.0, $remote->duration());
+        $this->assertFalse($remote->hasVideo());
+    }
+
+    public function test_rtsp_snapshots_capture_the_camera_matching_their_url(): void
+    {
+        FFMpeg::fake([
+            'rtsp://*@garage.local/*' => FFMpeg::video(width: 640, height: 480),
+            'rtsp://*@porch.local/*' => FFMpeg::failure(),
+        ]);
+
+        FFMpeg::openRtsp('rtsp://admin:secret@garage.local/stream')->frame()->save('garage.jpg');
+
+        $this->assertSame([640, 480], array_slice(getimagesize($this->path('garage.jpg')), 0, 2));
+        $this->assertThrows(
+            fn () => FFMpeg::openRtsp('rtsp://admin:secret@porch.local/stream')->frame()->save('porch.jpg'),
+            fn (MediaException $exception) => $exception->phase === 'staging' && $exception->category === 'capture',
+        );
+    }
+
+    public function test_later_fake_calls_take_precedence_over_earlier_patterns(): void
+    {
+        Storage::put('uploads/outro.mp4', 'video');
+
+        FFMpeg::fake(['uploads/*.mp4' => FFMpeg::video(duration: 5)]);
+        FFMpeg::fake(['uploads/intro.mp4' => FFMpeg::video(duration: 30)]);
+
+        $this->assertSame(30.0, FFMpeg::open('uploads/intro.mp4')->probe()->duration());
+        $this->assertSame(5.0, FFMpeg::open('uploads/outro.mp4')->probe()->duration());
+    }
+
+    public function test_inputs_must_exist_on_their_disk(): void
+    {
+        FFMpeg::fake(['uploads/*.mp4' => FFMpeg::video()]);
+
+        $this->assertThrows(
+            fn () => FFMpeg::open('uploads/missing.mp4')->probe(),
+            fn (MediaException $exception) => $exception->phase === 'staging',
+        );
+    }
+
+    public function test_probing_failures_behave_like_a_corrupt_upload(): void
+    {
+        Storage::put('uploads/broken.mp4', 'broken');
+
+        FFMpeg::fake(['uploads/broken.mp4' => FFMpeg::failure()]);
+
+        $this->assertFalse(FFMpeg::open('uploads/broken.mp4')->isValid());
+        $this->assertThrows(
+            fn () => FFMpeg::open('uploads/broken.mp4')->export()->save('broken.mp4'),
+            fn (MediaException $exception) => $exception->phase === 'probing' && $exception->category === 'input',
+        );
+        FFMpeg::assertNothingSaved();
+    }
+
+    public function test_encoding_failures_probe_successfully_and_fail_the_export(): void
+    {
+        Event::fake([ExportFailed::class]);
+
+        FFMpeg::fake([
+            'uploads/intro.mp4' => FFMpeg::failure(phase: 'encoding', category: 'signal', diagnostics: 'Killed'),
+        ]);
+
+        $this->assertTrue(FFMpeg::open('uploads/intro.mp4')->isValid());
+        $this->assertThrows(
+            fn () => FFMpeg::open('uploads/intro.mp4')->export()->save('intro.mp4'),
+            fn (MediaException $exception) => $exception->phase === 'encoding'
+                && $exception->category === 'signal'
+                && $exception->diagnostics === 'Killed',
+        );
+        Event::assertDispatched(ExportFailed::class, fn (ExportFailed $event) => $event->phase === 'encoding');
+        Storage::assertMissing('intro.mp4');
+    }
+
+    public function test_exports_publish_placeholders_that_reopen_with_the_encoded_streams(): void
+    {
+        FFMpeg::fake(['uploads/intro.mp4' => FFMpeg::video(duration: 30)]);
+
+        FFMpeg::open('uploads/intro.mp4')
+            ->export()
+            ->resize(1280, 720)
+            ->clip(start: 5, duration: 12.5)
+            ->save('videos/720p.webm');
+
+        $metadata = FFMpeg::open('videos/720p.webm')->probe();
+
+        $this->assertSame(12.5, $metadata->duration());
+        $this->assertSame(1280, $metadata->video()->width());
+        $this->assertSame(720, $metadata->video()->height());
+        $this->assertSame('vp9', $metadata->video()->codec());
+        $this->assertSame('opus', $metadata->audio()->codec());
+    }
+
+    public function test_odd_dimensions_fail_like_libx264(): void
+    {
+        FFMpeg::fake(['uploads/intro.mp4' => FFMpeg::video(width: 1919)]);
+
+        $this->assertThrows(
+            fn () => FFMpeg::open('uploads/intro.mp4')->export()->video(codec: 'libx264')->save('odd.mp4'),
+            fn (MediaException $exception) => $exception->category === 'dimensions'
+                && $exception->getMessage() === 'The output dimensions [1919x1080] must be even for libx264.',
+        );
+    }
+
+    /**
+     * Get every builder with the files it publishes from the ten-second intro.
+     */
+    public static function builderProvider(): array
+    {
+        return [
+            'export' => [
+                fn (Media $media) => $media->export()->save('out.mp4'),
+                ['out.mp4'],
+            ],
+            'frame' => [
+                fn (Media $media) => $media->frame(5)->save('poster.jpg'),
+                ['poster.jpg'],
+            ],
+            'frames' => [
+                fn (Media $media) => $media->frames(every: 2)->save('thumbs/%d.png'),
+                ['thumbs/1.png', 'thumbs/2.png', 'thumbs/3.png', 'thumbs/4.png', 'thumbs/5.png'],
+            ],
+            'storyboard' => [
+                fn (Media $media) => $media->storyboard(every: 1, columns: 3, rows: 2)
+                    ->vtt('storyboard.vtt')
+                    ->save('sheets/%d.jpg'),
+                ['sheets/1.jpg', 'sheets/2.jpg', 'storyboard.vtt'],
+            ],
+            'gif' => [
+                fn (Media $media) => $media->gif()->save('preview.gif'),
+                ['preview.gif'],
+            ],
+            'speed' => [
+                fn (Media $media) => $media->speed(2)->save('fast.mp4'),
+                ['fast.mp4'],
+            ],
+            'waveform' => [
+                fn (Media $media) => $media->waveform()->save('waveform.png'),
+                ['waveform.png'],
+            ],
+            'waveform peaks' => [
+                fn (Media $media) => $media->waveformPeaks()->save('peaks.json'),
+                ['peaks.json'],
+            ],
+            'loudness' => [
+                fn (Media $media) => $media->normalizeLoudness()->save('loud.m4a'),
+                ['loud.m4a'],
+            ],
+            'background music' => [
+                fn (Media $media) => $media->backgroundMusic(FFMpeg::open('uploads/intro.mp4'))->save('music.mp4'),
+                ['music.mp4'],
+            ],
+            'concat' => [
+                fn (Media $media) => $media->concat(FFMpeg::open('uploads/intro.mp4'))->export()->save('twice.mp4'),
+                ['twice.mp4'],
+            ],
+            'hls' => [
+                fn (Media $media) => $media->hls(4)
+                    ->variant('720p', fn (HlsVariant $variant) => $variant->video(bitrate: '2500k'))
+                    ->save('hls/master.m3u8'),
+                [
+                    'hls/720p/segment-00000000.ts', 'hls/720p/segment-00000001.ts',
+                    'hls/720p/segment-00000002.ts', 'hls/720p/index.m3u8', 'hls/master.m3u8',
+                ],
+            ],
+            'dash' => [
+                fn (Media $media) => $media->dash(5)
+                    ->adaptationSet('video', 'video')
+                    ->representation('720p', 'video', fn ($representation) => $representation->map('0:v:0'))
+                    ->save('dash/manifest.mpd'),
+                [
+                    'dash/720p/init.mp4', 'dash/720p/segment-00000001.m4s', 'dash/720p/segment-00000002.m4s',
+                    'dash/manifest.mpd',
+                ],
+            ],
+        ];
+    }
+
+    #[DataProvider('builderProvider')]
+    public function test_every_builder_publishes_its_files_without_binaries(Closure $save, array $files): void
+    {
+        FFMpeg::fake();
+
+        $result = $save(FFMpeg::open('uploads/intro.mp4'));
+
+        $this->assertSame($files, $result->files()->pluck('path')->all());
+
+        foreach ($files as $file) {
+            Storage::assertExists($file);
+        }
+
+        $this->assertWorkspacesAreCleanedUp();
+    }
+
+    public function test_images_decode_at_the_simulated_size(): void
+    {
+        FFMpeg::fake(['uploads/intro.mp4' => FFMpeg::video(width: 1280, height: 720)]);
+
+        FFMpeg::open('uploads/intro.mp4')->frame(5)->save('poster.jpg');
+        FFMpeg::open('uploads/intro.mp4')->frames(count: 2)->resize(width: 320)->save('thumbs/%d.png');
+        FFMpeg::open('uploads/intro.mp4')->waveform(width: 800, height: 100)->save('waveform.png');
+
+        $this->assertSame([1280, 720, IMAGETYPE_JPEG], array_slice(getimagesize($this->path('poster.jpg')), 0, 3));
+        $this->assertSame([320, 180, IMAGETYPE_PNG], array_slice(getimagesize($this->path('thumbs/2.png')), 0, 3));
+        $this->assertSame([800, 100, IMAGETYPE_PNG], array_slice(getimagesize($this->path('waveform.png')), 0, 3));
+    }
+
+    public function test_hls_playlists_list_one_segment_per_interval(): void
+    {
+        FFMpeg::fake(['uploads/intro.mp4' => FFMpeg::video(duration: 10)]);
+
+        $this->hls(segmentDuration: 4)->save('videos/1/master.m3u8');
+
+        $this->assertSame(
+            ['#EXTINF:4.000000,', '#EXTINF:4.000000,', '#EXTINF:2.000000,'],
+            array_values(preg_grep('/^#EXTINF/', $this->lines('videos/1/720p/index.m3u8'))),
+        );
+        $this->assertStringContainsString('RESOLUTION=640x360', Storage::get('videos/1/master.m3u8'));
+        $this->assertStringContainsString('RESOLUTION=1280x720', Storage::get('videos/1/master.m3u8'));
+        Storage::assertExists('videos/1/360p/segment-00000002.ts');
+        Storage::assertMissing('videos/1/360p/segment-00000003.ts');
+    }
+
+    public function test_hls_presentations_play_through_the_playback_routes(): void
+    {
+        FFMpeg::fake();
+
+        $playback = $this->hls()->save('videos/1/master.m3u8')->playback()->toArray();
+
+        Hls::define('video', resolve: fn () => HlsPresentation::fromArray($playback), authorize: fn () => true);
+        Hls::routes('/videos/{video}/hls', name: 'videos.hls', playback: 'video');
+
+        $this->actingAs(new GenericUser(['id' => 1]));
+        preg_match_all('~https?://\S+~', $this->get(Hls::url('videos.hls', ['video' => 1]))->getContent(), $master);
+        preg_match_all('~https?://\S+~', $this->get($master[0][0])->assertOk()->getContent(), $variant);
+
+        $this->get($variant[0][0])->assertOk();
+    }
+
+    public function test_analysis_results_have_fixed_values(): void
+    {
+        FFMpeg::fake(['uploads/intro.mp4' => FFMpeg::video(duration: 2.5)]);
+
+        $media = FFMpeg::open('uploads/intro.mp4');
+        $loudness = $media->normalizeLoudness(integrated: -16)->save('loud.m4a');
+        $peaks = $media->waveformPeaks()->save('peaks.json');
+
+        $this->assertStringContainsString('mean_volume: -20.0 dB', $media->analyze()->diagnostics);
+        $this->assertSame(-20.0, $loudness->measurement->inputIntegrated);
+        $this->assertSame(-16.0, $loudness->normalization->outputIntegrated);
+        $this->assertSame(2.5, $peaks->peaks->duration());
+        $this->assertSame(48000, FFMpeg::open('loud.m4a')->probe()->audio()->sampleRate());
+    }
+
+    public function test_progress_is_reported_at_the_start_middle_and_end_of_encoding(): void
+    {
+        FFMpeg::fake();
+
+        $percentages = [];
+
+        FFMpeg::open('uploads/intro.mp4')
+            ->export()
+            ->onProgress(function (Progress $progress) use (&$percentages) {
+                if ($progress->isEncoding()) {
+                    $percentages[] = $progress->percentage;
+                }
+            })
+            ->save('out.mp4');
+
+        $this->assertSame([0.0, 50.0, 100.0], array_values(array_filter($percentages, fn ($value) => $value !== null)));
+    }
+
+    public function test_saved_exports_are_asserted_by_path_properties_or_callback(): void
+    {
+        FFMpeg::fake();
+
+        FFMpeg::open('uploads/intro.mp4')->frame(5)->save('posters/1.jpg');
+
+        FFMpeg::assertSaved('posters/*.jpg');
+        FFMpeg::assertSaved(['disk' => 'local', 'path' => 'posters/1.jpg']);
+        FFMpeg::assertSaved(fn (RecordedExport $export) => $export->is(PendingFrame::class)
+            && $export->hasOption('-ss', 5)
+            && $export->inputs === [['disk' => 'local', 'path' => 'uploads/intro.mp4']]);
+        FFMpeg::assertSavedTimes('posters/*', 1);
+        FFMpeg::assertNotSaved('posters/2.jpg');
+        FFMpeg::assertNotSaved(fn (RecordedExport $export) => $export->hasOption('-ss', 6));
+        FFMpeg::assertNothingQueued();
+    }
+
+    public function test_recorded_exports_match_the_builder_that_compiles_the_same_command(): void
+    {
+        FFMpeg::fake();
+
+        FFMpeg::open('uploads/intro.mp4')->export()->video(codec: 'libx264', crf: 23)->save('out.mp4');
+
+        $export = FFMpeg::saved()->sole();
+
+        $same = FFMpeg::open('uploads/intro.mp4')
+            ->export()
+            ->video(codec: 'libx264', crf: 23);
+        $different = FFMpeg::open('uploads/intro.mp4')
+            ->export()
+            ->video(codec: 'libx264', crf: 24);
+
+        $this->assertTrue($export->matches($same));
+        $this->assertFalse($export->matches($different));
+    }
+
+    public function test_variants_expose_the_options_of_their_own_output(): void
+    {
+        FFMpeg::fake();
+
+        $this->hls()->save('videos/1/master.m3u8');
+
+        $export = FFMpeg::saved()->sole();
+
+        $this->assertSame(['360p', '720p'], $export->variants);
+        $this->assertTrue($export->variant('720p')->hasOption('-b:v', '2500k'));
+        $this->assertFalse($export->variant('360p')->hasOption('-b:v', '2500k'));
+        $this->assertSame('videos/1/master.m3u8', $export->path);
+        $this->assertContains('videos/1/720p/segment-00000000.ts', $export->paths);
+    }
+
+    public function test_queued_exports_are_recorded_and_run_on_the_sync_queue(): void
+    {
+        Event::fake([QueuedExportCompleted::class]);
+
+        FFMpeg::fake();
+
+        $this->hls()->queued(queue: 'media')->save('videos/1/master.m3u8');
+
+        FFMpeg::assertQueued(['path' => 'videos/1/master.m3u8', 'queue' => 'media', 'queued' => true]);
+        FFMpeg::assertSaved('videos/1/master.m3u8');
+        Event::assertDispatched(QueuedExportCompleted::class);
+        Storage::assertExists('videos/1/master.m3u8');
+    }
+
+    public function test_queue_fake_stops_queued_exports_but_keeps_the_record(): void
+    {
+        Queue::fake();
+
+        FFMpeg::fake();
+
+        $this->hls()->queued()->save('videos/1/master.m3u8');
+
+        FFMpeg::assertQueued('videos/1/master.m3u8');
+        FFMpeg::assertNothingSaved();
+        Storage::assertMissing('videos/1/master.m3u8');
+    }
+
+    public function test_a_failed_saved_assertion_suggests_the_queued_assertion(): void
+    {
+        Queue::fake();
+
+        FFMpeg::fake();
+
+        $this->hls()->queued()->save('videos/1/master.m3u8');
+
+        $this->expectException(ExpectationFailedException::class);
+        $this->expectExceptionMessage('Did you mean to use assertQueued() instead?');
+
+        FFMpeg::assertSaved('videos/1/master.m3u8');
+    }
+
+    public function test_parallel_hls_exports_record_the_merged_master(): void
+    {
+        config([
+            'database.default' => 'sqlite',
+            'database.connections.sqlite.database' => ':memory:',
+            'queue.batching' => ['database' => 'sqlite', 'table' => 'job_batches'],
+        ]);
+        Schema::create('job_batches', function (Blueprint $table) {
+            $table->string('id')->primary();
+            $table->string('name');
+            $table->integer('total_jobs');
+            $table->integer('pending_jobs');
+            $table->integer('failed_jobs');
+            $table->longText('failed_job_ids');
+            $table->mediumText('options')->nullable();
+            $table->integer('cancelled_at')->nullable();
+            $table->integer('created_at');
+            $table->integer('finished_at')->nullable();
+        });
+
+        FFMpeg::fake(['uploads/intro.mp4' => FFMpeg::video(duration: 120)]);
+
+        $this->hls()->queued(parallel: true)->save('videos/1/master.m3u8');
+
+        FFMpeg::assertQueued(['path' => 'videos/1/master.m3u8', 'parallel' => true]);
+        FFMpeg::assertSavedTimes('*', 1);
+        FFMpeg::assertSaved('videos/1/master.m3u8');
+    }
+
+    public function test_inputs_must_be_described_with_the_factories(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('The fake input [uploads/*.mp4] must be described with');
+
+        FFMpeg::fake(['uploads/*.mp4' => ['duration' => 10]]);
+    }
+}

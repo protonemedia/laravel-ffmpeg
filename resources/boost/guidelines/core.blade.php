@@ -2,7 +2,7 @@
 # Laravel FFMpeg
 
 - `pbmedia/laravel-ffmpeg` v9 runs FFmpeg 9.0 or later through Laravel's Process, Storage, Http, and Queue features. Its API is new in v9, so code from v8 tutorials, issues, and forum answers does not run.
-- Activate the `developing-laravel-ffmpeg` skill before writing or changing code that uses `ProtoneMedia\LaravelFFMpeg`, such as encoding, probing, frames, watermarks, audio mixing, HLS or DASH streaming, protected playback, or queued exports. To upgrade v8 code, read its `references/upgrading.md` file, which maps every v8 call.
+- Activate the `developing-laravel-ffmpeg` skill before writing or changing code that uses `ProtoneMedia\LaravelFFMpeg`, such as encoding, probing, frames, watermarks, audio mixing, HLS or DASH streaming, protected playback, queued exports, or tests that fake FFmpeg. To upgrade v8 code, read its `references/upgrading.md` file, which maps every v8 call.
 - Upgrade with `composer require pbmedia/laravel-ffmpeg:^9.0`, which needs PHP ^8.4 and `laravel/framework` ^13.44.1. Composer removes `php-ffmpeg/php-ffmpeg`, so delete every `FFMpeg\...` import. Watermark image edits need `intervention/image:^4.2` instead of `spatie/image`. Republish the config with `php artisan vendor:publish --provider="ProtoneMedia\LaravelFFMpeg\Support\ServiceProvider" --tag=config --force`, and check the binaries with `php artisan ffmpeg:doctor`.
 - Replace each v8 call with its v9 equivalent:
     - `FFMpeg::fromDisk('uploads')` becomes `FFMpeg::disk('uploads')`.

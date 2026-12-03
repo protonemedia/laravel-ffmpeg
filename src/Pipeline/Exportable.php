@@ -19,6 +19,16 @@ interface Exportable
     public function save(?string $path = null);
 
     /**
+     * Get the redacted command without creating files or running processes.
+     */
+    public function inspect(): array;
+
+    /**
+     * Get the inputs, the destinations and the redacted command of the export for the testing fake.
+     */
+    public function describe(?string $path): array;
+
+    /**
      * Set the callback a queue worker uses to cancel the export.
      *
      * This is separate from the progress callbacks the application registers.

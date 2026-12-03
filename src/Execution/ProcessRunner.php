@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Process;
 use InvalidArgumentException;
 use ProtoneMedia\LaravelFFMpeg\Exceptions\MediaException;
 use ProtoneMedia\LaravelFFMpeg\ProcessResult;
+use ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake;
 use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Throwable;
 
@@ -324,7 +325,6 @@ class ProcessRunner
         ?callable $tick = null,
     ): ProcessResult {
         $started = hrtime(true);
-        $process = null;
         $failure = null;
         $command = $this->moveLongFilterGraphsToFiles($command, $directory);
 
@@ -333,17 +333,16 @@ class ProcessRunner
         try {
             $this->check($phase);
 
-            $process = $this->startProcess($command, $directory, $outputLimit, $progress);
-            $this->process = $process;
+            $fake = FFMpegFake::active();
 
-            $this->supervise($process, $phase);
-
-            $result = $process->wait();
+            $exitCode = $fake instanceof FFMpegFake
+                ? $this->runFake($fake, $command, $directory, $outputLimit, $phase)
+                : $this->runProcess($command, $directory, $outputLimit, $phase);
 
             // The strtr() function replaces the longest key first in a single pass, so a
             // short value that occurs inside a longer secret cannot expose the rest of it.
             return new ProcessResult(
-                $result->exitCode(),
+                $exitCode,
                 $redactOutput ? strtr($this->capture['output'], $redactions) : $this->capture['output'],
                 strtr($this->capture['diagnostics'], $redactions),
                 (hrtime(true) - $started) / 1e9,
@@ -356,13 +355,69 @@ class ProcessRunner
             throw $failure;
         } finally {
             try {
-                if ($process instanceof InvokedProcess) {
-                    $this->stopProcess($process, $failure);
+                if ($this->process instanceof InvokedProcess) {
+                    $this->stopProcess($this->process, $failure);
                 }
             } finally {
                 $this->stopTracking();
             }
         }
+    }
+
+    /**
+     * Start the process, supervise it until it exits, and get its exit code.
+     */
+    protected function runProcess(array $command, string $directory, int $outputLimit, string $phase): int
+    {
+        $this->process = $this->startProcess($command, $directory, $outputLimit, $this->progress);
+
+        $this->supervise($this->process, $phase);
+
+        return $this->process->wait()->exitCode();
+    }
+
+    /**
+     * Let the testing fake answer the command instead of a process, and get its exit code.
+     */
+    protected function runFake(
+        FFMpegFake $fake,
+        array $command,
+        string $directory,
+        int $outputLimit,
+        string $phase,
+    ): int {
+        $result = $fake->process($command, $directory, $phase, $this->workspace);
+
+        $this->captureOutput('out', $result['output'], $outputLimit, null);
+        $this->captureOutput('err', $result['diagnostics'], $outputLimit, null);
+        $this->ensureCaptureSucceeded($phase);
+
+        // The fake reports the start, the middle and the end of each encoding as separate
+        // records, and delivers every one of them, so callbacks see all three snapshots
+        // instead of only the last one that the 100 ms throttle would otherwise leave.
+        foreach ($result['progress'] as $seconds) {
+            $this->captureOutput('out', $this->progressRecord($seconds), $outputLimit, $this->progress);
+            $this->ensureCaptureSucceeded($phase);
+            $this->callApplication(fn () => $this->progress?->notify(true));
+        }
+
+        if ($this->tick instanceof Closure) {
+            $this->callApplication($this->tick);
+        }
+
+        $this->check($phase);
+
+        return $result['exitCode'];
+    }
+
+    /**
+     * Get the FFmpeg progress record for the given output time.
+     */
+    protected function progressRecord(float $seconds): string
+    {
+        $microseconds = (int) round($seconds * 1000000);
+
+        return "out_time_us={$microseconds}\nspeed=1x\nprogress=continue\n";
     }
 
     /**

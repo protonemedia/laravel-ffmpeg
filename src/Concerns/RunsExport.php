@@ -93,6 +93,16 @@ trait RunsExport
     }
 
     /**
+     * Get the inputs, the destinations and the redacted command of the export for the testing fake.
+     *
+     * @internal
+     */
+    public function describe(?string $path): array
+    {
+        return $this->export->describe($path);
+    }
+
+    /**
      * Set the disk the output is published to.
      */
     public function toDisk(string|Filesystem $disk, array $options = []): static

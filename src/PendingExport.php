@@ -28,6 +28,7 @@ use ProtoneMedia\LaravelFFMpeg\Pipeline\MeasuresDuration;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\RunsAnalysis;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\SplitsTwoPass;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\ValidatesSelections;
+use ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake;
 use Throwable;
 
 /**
@@ -483,6 +484,22 @@ class PendingExport implements Exportable
     }
 
     /**
+     * Get the inputs, the destinations and the redacted command of the export for the testing fake.
+     *
+     * @return array{inputs: list<Media>, destinations: list<array{disk: ?string, path: string}>, command: list<string>}
+     *
+     * @internal
+     */
+    public function describe(?string $path): array
+    {
+        return [
+            'inputs' => array_values($this->inputs),
+            'destinations' => array_map(fn ($output): array => $output->destination(), $this->configuredOutputs($path)),
+            'command' => $this->inspect(),
+        ];
+    }
+
+    /**
      * Encode the video in two passes.
      */
     public function twoPass(): static
@@ -533,6 +550,10 @@ class PendingExport implements Exportable
             throw $this->reportFailure($throwable, $operationId, $destinations);
         } finally {
             $this->resetExecution();
+        }
+
+        if (! $contents) {
+            FFMpegFake::active()?->recordSaved($this->operation ?? $this, $path, $result);
         }
 
         if (config('laravel-ffmpeg.enable_events', true)) {
