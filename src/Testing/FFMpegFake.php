@@ -20,9 +20,11 @@ use ProtoneMedia\LaravelFFMpeg\PendingDashExport;
 use ProtoneMedia\LaravelFFMpeg\PendingHlsExport;
 use ProtoneMedia\LaravelFFMpeg\PendingHlsMerge;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\Exportable;
+use ProtoneMedia\LaravelFFMpeg\Progress;
 use ProtoneMedia\LaravelFFMpeg\Result;
 use ProtoneMedia\LaravelFFMpeg\Support\MediaOpenerFactory;
 use ProtoneMedia\LaravelFFMpeg\UrlInput;
+use RuntimeException;
 
 /**
  * Answers every FFmpeg and FFprobe call with fake media and records the exports the application makes.
@@ -39,6 +41,25 @@ class FFMpegFake implements Fake
      * @var array<string, FakeMedia>
      */
     protected array $inputs = [];
+
+    /**
+     * The failures of the exports that save to the given path patterns.
+     *
+     * @var array<string, FakeMedia>
+     */
+    protected array $failures = [];
+
+    /**
+     * Indicates if inputs that nothing describes should throw instead of getting the default video.
+     */
+    protected bool $preventStrayMedia = false;
+
+    /**
+     * The master playlist of each parallel HLS export, keyed by export ID.
+     *
+     * @var array<string, string>
+     */
+    protected array $parallel = [];
 
     /**
      * The exports the application saved.
@@ -103,6 +124,58 @@ class FFMpegFake implements Fake
     }
 
     /**
+     * Fail the encoding of every export that saves to a path matching the given pattern.
+     *
+     * @return $this
+     */
+    public function failSaving(string $path, string $category = 'exit', ?string $diagnostics = null): static
+    {
+        $this->failures[$path] = FakeMedia::failure(Progress::ENCODING, $category, $diagnostics);
+
+        return $this;
+    }
+
+    /**
+     * Throw for every input that no pattern, fake upload, earlier export or real image describes.
+     *
+     * @return $this
+     */
+    public function preventStrayMedia(bool $prevent = true): static
+    {
+        $this->preventStrayMedia = $prevent;
+
+        return $this;
+    }
+
+    /**
+     * Get the failure of an export with the given destinations, if one of them matches a failing pattern.
+     *
+     * @param  list<array{disk: ?string, path: string}>  $destinations
+     *
+     * @internal
+     */
+    public function failureFor(array $destinations): ?FakeMedia
+    {
+        foreach ($destinations as ['path' => $path]) {
+            $paths = [$path];
+
+            // A part of a parallel HLS export saves under a private prefix, so we will also
+            // match the master playlist the application passed to save the export.
+            if (preg_match('~^laravel-ffmpeg/queued/([^/]+)/~', $path, $match) && isset($this->parallel[$match[1]])) {
+                $paths[] = $this->parallel[$match[1]];
+            }
+
+            foreach ($this->failures as $pattern => $failure) {
+                if (array_any($paths, fn (string $candidate): bool => Str::is($pattern, $candidate))) {
+                    return $failure;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Get the fake media FFmpeg reads at the given path in the given workspace.
      *
      * @internal
@@ -127,7 +200,19 @@ class FFMpegFake implements Fake
             }
         }
 
-        return FakeMedia::read($path) ?? FakeMedia::guess($path);
+        $described = FakeMedia::read($path) ?? FakeMedia::realImage($path);
+
+        if ($described instanceof FakeMedia || ! $this->preventStrayMedia) {
+            return $described ?? FakeMedia::guess($path);
+        }
+
+        ['disk' => $disk, 'path' => $label] = $media instanceof Media
+            ? $this->input($media)
+            : ['disk' => null, 'path' => $path];
+
+        throw new RuntimeException($disk === null
+            ? "Attempted to read [{$label}] without a matching fake input."
+            : "Attempted to read [{$label}] on the [{$disk}] disk without a matching fake input.");
     }
 
     /**
@@ -155,9 +240,14 @@ class FFMpegFake implements Fake
      *
      * @internal
      */
-    public function process(array $command, string $directory, string $phase, ?Workspace $workspace): array
-    {
-        return new FakeProcess($this, $command, $directory, $phase, $workspace)->run();
+    public function process(
+        array $command,
+        string $directory,
+        string $phase,
+        ?Workspace $workspace,
+        array $destinations = [],
+    ): array {
+        return new FakeProcess($this, $command, $directory, $phase, $workspace, $destinations)->run();
     }
 
     /**
@@ -183,6 +273,10 @@ class FFMpegFake implements Fake
      */
     public function recordQueued(Exportable $builder, ?string $path, array $queue): void
     {
+        if ($queue['parallel'] && $path !== null) {
+            $this->parallel[$queue['id']] = $path;
+        }
+
         $this->queued[] = $this->record($builder, $path, $queue + ['queued' => true]);
     }
 

@@ -3,6 +3,10 @@
 namespace ProtoneMedia\LaravelFFMpeg\Testing;
 
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Http\Testing\File;
+use Illuminate\Http\Testing\MimeType;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use InvalidArgumentException;
 
 /**
@@ -164,21 +168,32 @@ class FakeMedia
     }
 
     /**
-     * Describe an input that no pattern describes from its contents or extension.
+     * Describe a real PNG or JPEG image at its own size, if the given path is one.
      *
-     * A real PNG or JPEG image keeps its size, an image, audio or subtitle extension gets an image,
-     * audio or subtitle file, and anything else is a ten-second 1080p video with stereo audio.
+     * @internal
+     */
+    public static function realImage(string $path): ?self
+    {
+        $image = ! str_contains($path, '://') && is_file($path) ? @getimagesize($path) : false;
+
+        if ($image === false || ! in_array($image[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG], true)) {
+            return null;
+        }
+
+        return static::image($image[0], $image[1], $image[2] === IMAGETYPE_PNG ? 'png' : 'mjpeg');
+    }
+
+    /**
+     * Describe an input that nothing else describes from its extension.
+     *
+     * An image, audio or subtitle extension gets an image, audio or subtitle file, and anything
+     * else is a ten-second 1080p video with stereo audio.
      *
      * @internal
      */
     public static function guess(string $path): self
     {
         $extension = strtolower(pathinfo(parse_url($path, PHP_URL_PATH) ?: $path, PATHINFO_EXTENSION));
-        $image = ! str_contains($path, '://') && is_file($path) ? @getimagesize($path) : false;
-
-        if ($image !== false && in_array($image[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG], true)) {
-            return static::image($image[0], $image[1], $image[2] === IMAGETYPE_PNG ? 'png' : 'mjpeg');
-        }
 
         if (in_array($extension, ['png', 'jpg', 'jpeg'], true)) {
             return static::image(codec: $extension);
@@ -202,9 +217,35 @@ class FakeMedia
      */
     public static function write(string $path, array $metadata, ?array $failure = null): void
     {
-        $data = ['metadata' => $metadata, 'failure' => $failure];
+        (new Filesystem)->put($path, static::contents($metadata, $failure));
+    }
 
-        (new Filesystem)->put($path, self::MARKER.json_encode($data, JSON_THROW_ON_ERROR)."\n");
+    /**
+     * Create an uploaded file that carries this media, so every copy the application stores probes the same.
+     *
+     * Like a real upload, the file reports a MIME type that matches its streams, such as video/mp4 for a video.
+     */
+    public function upload(string $name): File
+    {
+        $types = array_column($this->metadata['streams'], 'codec_type');
+        $kind = in_array('video', $types, true) ? 'video' : ($types[0] ?? '');
+
+        $mimeType = Arr::first(
+            MimeType::getMimeTypes()->getMimeTypes(pathinfo($name, PATHINFO_EXTENSION)),
+            fn (string $mimeType): bool => str_starts_with($mimeType, "{$kind}/"),
+        );
+
+        return UploadedFile::fake()
+            ->createWithContent($name, static::contents($this->metadata, $this->failure))
+            ->mimeType($mimeType ?? MimeType::from($name));
+    }
+
+    /**
+     * Get the contents of a placeholder media file that carries the given metadata and failure.
+     */
+    protected static function contents(array $metadata, ?array $failure): string
+    {
+        return self::MARKER.json_encode(['metadata' => $metadata, 'failure' => $failure], JSON_THROW_ON_ERROR)."\n";
     }
 
     /**

@@ -82,7 +82,11 @@ class FakeOutput
     {
         $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
 
-        return in_array($extension, ['png', 'jpg', 'jpeg'], true) ? 'image2' : $extension;
+        return match ($extension) {
+            'png', 'jpg', 'jpeg' => 'image2',
+            'vtt' => 'webvtt',
+            default => $extension,
+        };
     }
 
     /**

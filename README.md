@@ -1861,6 +1861,40 @@ FFMpeg::fake([
 ]);
 ```
 
+To post a file that carries its own description, you may call the `upload` method on any fake media. Every copy your application stores probes the same, whatever name it gets, so no pattern is needed:
+
+```php
+$this->post('/podcasts', [
+    'episode' => FFMpeg::audio(duration: 3600, channels: 1)->upload('episode.mp3'),
+]);
+```
+
+The upload is an `Illuminate\Http\Testing\File` that reports the MIME type matching its streams, such as `video/mp4` for a video named `intro.mp4`. Its content is only a few hundred bytes, so you may call its `size` method to pass a `min` validation rule.
+
+<a name="preventing-stray-media"></a>
+#### Preventing Stray Media
+
+To make sure every input your tests open is described, you may call the `preventStrayMedia` method, such as in the `setUp` method of your base test case. An input that matches no pattern then throws a `RuntimeException` naming its path and disk, instead of probing as the default video:
+
+```php
+namespace Tests;
+
+use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use ProtoneMedia\LaravelFFMpeg\Support\FFMpeg;
+
+abstract class TestCase extends BaseTestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        FFMpeg::fake()->preventStrayMedia();
+    }
+}
+```
+
+Fake uploads, the files your exports wrote, and real PNG and JPEG images still describe themselves.
+
 <a name="fake-outputs"></a>
 #### Fake Outputs
 
@@ -1883,6 +1917,12 @@ FFMpeg::fake([
 ```
 
 The `phase` is `probing`, `analysis`, or `encoding`, and the `category` is `input`, `dimensions`, `encoder`, `exit`, `timeout`, or `signal`. An `encoding` failure probes successfully and throws while encoding, which dispatches the `ExportFailed` event and fails a queued job, so you may test retries and failure handling. A camera described with a failure fails its RTSP snapshot with the `capture` category.
+
+To fail an export instead of an input, you may pass the `failSaving` method a pattern that matches the path given to the `save` method. Its inputs still probe successfully, so other exports of the same upload, such as its poster, still save:
+
+```php
+FFMpeg::fake()->failSaving('videos/*/master.m3u8', category: 'timeout');
+```
 
 <a name="asserting-exports"></a>
 ### Asserting Exports
@@ -1961,7 +2001,7 @@ FFMpeg::assertQueued('videos/1/master.m3u8');
 FFMpeg::assertNothingSaved();
 ```
 
-A failing `assertSaved` suggests `assertQueued` for an export that was only queued. A job built with the `job` method for a chain is recorded as saved once it runs, since the package never dispatches it. A parallel HLS export dispatches a batch, which needs the `job_batches` table, and records the merged master playlist as saved.
+A failing `assertSaved` suggests `assertQueued` for an export that was only queued. A job built with the `job` method for a chain is recorded as queued once it's built, and as saved once it runs. A parallel HLS export dispatches a batch, which needs the `job_batches` table, and records the merged master playlist as saved.
 
 <a name="deployment-and-development"></a>
 ## Deployment and Development

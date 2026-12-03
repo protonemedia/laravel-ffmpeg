@@ -94,10 +94,13 @@ class ProcessRunner
 
     /**
      * Create a new process runner instance.
+     *
+     * @param  list<array{disk: ?string, path: string}>  $destinations  The export's destinations, for the testing fake.
      */
     public function __construct(
         protected readonly ?float $timeout = null,
         protected readonly ?float $idleTimeout = null,
+        protected readonly array $destinations = [],
     ) {
         foreach ([$timeout, $idleTimeout] as $seconds) {
             if ($seconds !== null && (! is_finite($seconds) || $seconds <= 0)) {
@@ -386,7 +389,13 @@ class ProcessRunner
         int $outputLimit,
         string $phase,
     ): int {
-        $result = $fake->process($command, $directory, $phase, $this->workspace);
+        $result = [];
+
+        // An exception of the fake itself, such as a stray input, reaches the test unchanged,
+        // so it shows the cause instead of a generic process failure.
+        $this->callApplication(function () use (&$result, $fake, $command, $directory, $phase): void {
+            $result = $fake->process($command, $directory, $phase, $this->workspace, $this->destinations);
+        });
 
         $this->captureOutput('out', $result['output'], $outputLimit, null);
         $this->captureOutput('err', $result['diagnostics'], $outputLimit, null);

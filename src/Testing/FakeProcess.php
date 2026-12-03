@@ -108,6 +108,7 @@ class FakeProcess
         protected readonly string $directory,
         protected readonly string $phase,
         protected readonly ?Workspace $workspace,
+        protected readonly array $destinations = [],
     ) {}
 
     /**
@@ -401,6 +402,12 @@ class FakeProcess
 
             $inputs[] = $this->inputStreams($media, $input['options']);
             $carried ??= $media->failure;
+        }
+
+        $failure = $this->phase === Progress::ENCODING ? $this->fake->failureFor($this->destinations) : null;
+
+        if ($failure instanceof FakeMedia) {
+            return $this->fail($failure);
         }
 
         // An analysis pass writes the intermediate file the encoding pass reads, such as the

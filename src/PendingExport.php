@@ -575,7 +575,7 @@ class PendingExport implements Exportable
         string $operationId,
         array $destinations,
     ): string|ExportResult {
-        $this->runner = new ProcessRunner($this->timeoutSeconds, $this->idleTimeoutSeconds);
+        $this->runner = new ProcessRunner($this->timeoutSeconds, $this->idleTimeoutSeconds, $destinations);
 
         // A queue worker may interrupt the export before this runner exists, so we will
         // hand it the signal now. Any later signal reaches the runner directly.

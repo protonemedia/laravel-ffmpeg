@@ -6,6 +6,7 @@ use Closure;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
@@ -25,6 +26,7 @@ use ProtoneMedia\LaravelFFMpeg\Progress;
 use ProtoneMedia\LaravelFFMpeg\Support\FFMpeg;
 use ProtoneMedia\LaravelFFMpeg\Support\Hls;
 use ProtoneMedia\LaravelFFMpeg\Testing\RecordedExport;
+use RuntimeException;
 
 class FakeTest extends TestCase
 {
@@ -232,6 +234,21 @@ class FakeTest extends TestCase
             fn (MediaException $exception) => $exception->category === 'dimensions'
                 && $exception->getMessage() === 'The output dimensions [1919x1080] must be even for libx264.',
         );
+    }
+
+    public function test_subtitle_tracks_extract_as_webvtt(): void
+    {
+        FFMpeg::fake(['uploads/intro.mp4' => FFMpeg::metadata([
+            'format' => ['duration' => '10.000000'],
+            'streams' => [
+                ['index' => 0, 'codec_type' => 'video', 'codec_name' => 'h264', 'width' => 1920, 'height' => 1080],
+                ['index' => 1, 'codec_type' => 'subtitle', 'codec_name' => 'mov_text', 'tags' => ['language' => 'eng']],
+            ],
+        ])]);
+
+        FFMpeg::open('uploads/intro.mp4')->export()->map('0:s:0')->outputOptions(['-c:s', 'webvtt'])->save('en.vtt');
+
+        $this->assertStringStartsWith("WEBVTT\n", Storage::get('en.vtt'));
     }
 
     /**
@@ -494,7 +511,10 @@ class FakeTest extends TestCase
         FFMpeg::assertSaved('videos/1/master.m3u8');
     }
 
-    public function test_parallel_hls_exports_record_the_merged_master(): void
+    /**
+     * Create the job batches table that parallel HLS exports need.
+     */
+    protected function createBatchTable(): void
     {
         config([
             'database.default' => 'sqlite',
@@ -513,6 +533,11 @@ class FakeTest extends TestCase
             $table->integer('created_at');
             $table->integer('finished_at')->nullable();
         });
+    }
+
+    public function test_parallel_hls_exports_record_the_merged_master(): void
+    {
+        $this->createBatchTable();
 
         FFMpeg::fake(['uploads/intro.mp4' => FFMpeg::video(duration: 120)]);
 
@@ -521,6 +546,92 @@ class FakeTest extends TestCase
         FFMpeg::assertQueued(['path' => 'videos/1/master.m3u8', 'parallel' => true]);
         FFMpeg::assertSavedTimes('*', 1);
         FFMpeg::assertSaved('videos/1/master.m3u8');
+    }
+
+    public function test_parallel_hls_exports_fail_when_their_master_playlist_fails(): void
+    {
+        $this->createBatchTable();
+
+        FFMpeg::fake(['uploads/intro.mp4' => FFMpeg::video(duration: 120)])
+            ->failSaving('videos/1/master.m3u8', category: 'signal');
+
+        $this->assertThrows(
+            fn () => $this->hls()->queued(parallel: true)->save('videos/1/master.m3u8'),
+            fn (MediaException $exception) => $exception->category === 'signal',
+        );
+        FFMpeg::assertNotSaved('videos/1/master.m3u8');
+    }
+
+    public function test_exports_saving_to_a_failing_path_fail_while_other_exports_succeed(): void
+    {
+        Event::fake([ExportFailed::class]);
+
+        FFMpeg::fake()->failSaving('videos/*/hls/*', category: 'signal', diagnostics: 'Killed');
+
+        FFMpeg::open('uploads/intro.mp4')->frame(5)->save('videos/1/poster.jpg');
+
+        $this->assertThrows(
+            fn () => $this->hls()->save('videos/1/hls/master.m3u8'),
+            fn (MediaException $exception) => $exception->phase === 'encoding'
+                && $exception->category === 'signal'
+                && $exception->diagnostics === 'Killed',
+        );
+        FFMpeg::assertSaved('videos/1/poster.jpg');
+        FFMpeg::assertNotSaved('videos/1/hls/*');
+        Event::assertDispatched(ExportFailed::class, fn (ExportFailed $event) => $event->phase === 'encoding');
+    }
+
+    public function test_jobs_built_for_a_chain_are_recorded_as_queued(): void
+    {
+        Bus::fake();
+
+        FFMpeg::fake();
+
+        $job = $this->hls()->queued(queue: 'media')->job('videos/1/master.m3u8');
+        FFMpeg::open('uploads/intro.mp4')->export()->queued()->save('videos/1/download.mp4');
+
+        Bus::chain([$job])->dispatch();
+
+        FFMpeg::assertQueuedTimes(['path' => 'videos/1/master.m3u8', 'queue' => 'media'], 1);
+        FFMpeg::assertQueuedTimes('videos/1/download.mp4', 1);
+        $this->assertTrue(FFMpeg::queued('videos/1/master.m3u8')->sole()->variant('720p')->hasOption('-b:v', '2500k'));
+        FFMpeg::assertNothingSaved();
+    }
+
+    public function test_fake_uploads_carry_their_media_into_every_stored_copy(): void
+    {
+        FFMpeg::fake();
+
+        $upload = FFMpeg::audio(duration: 3600, channels: 1)->upload('episode.wav');
+        $stored = $upload->store('episodes');
+
+        $this->assertSame('audio/wav', $upload->getMimeType());
+        $this->assertSame('video/mp4', FFMpeg::video()->upload('intro.mp4')->getMimeType());
+        $this->assertSame('video/ogg', FFMpeg::video()->upload('intro.ogg')->getMimeType());
+        $this->assertSame('audio/ogg', FFMpeg::audio()->upload('episode.ogg')->getMimeType());
+        $this->assertSame('image/png', FFMpeg::image()->upload('logo.png')->getMimeType());
+        $this->assertSame(3600.0, FFMpeg::open($upload)->probe()->duration());
+        $this->assertSame(1, FFMpeg::open($stored)->probe()->audio()->channels());
+        $this->assertFalse(FFMpeg::open(FFMpeg::failure()->upload('broken.mov')->store('videos'))->isValid());
+    }
+
+    public function test_stray_inputs_throw_when_prevented(): void
+    {
+        Storage::put('uploads/outro.mp4', 'video');
+        Storage::put('logos/logo.png', UploadedFile::fake()->image('logo.png', 400, 120)->getContent());
+
+        FFMpeg::fake(['uploads/intro.mp4' => FFMpeg::video()])->preventStrayMedia();
+
+        FFMpeg::open('uploads/intro.mp4')->export()->save('videos/intro.mp4');
+
+        $this->assertSame(10.0, FFMpeg::open('videos/intro.mp4')->probe()->duration());
+        $this->assertSame(400, FFMpeg::open('logos/logo.png')->probe()->video()->width());
+        $this->assertSame(10.0, FFMpeg::open(FFMpeg::video()->upload('clip.mp4'))->probe()->duration());
+        $this->assertThrows(
+            fn () => FFMpeg::open('uploads/outro.mp4')->probe(),
+            RuntimeException::class,
+            'Attempted to read [uploads/outro.mp4] on the [local] disk without a matching fake input.',
+        );
     }
 
     public function test_inputs_must_be_described_with_the_factories(): void

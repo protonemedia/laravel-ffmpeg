@@ -96,6 +96,24 @@ class PendingQueuedExport
      */
     public function job(?string $path = null): ExportJob|HlsBatchJob
     {
+        $job = $this->build($path);
+
+        FFMpegFake::active()?->recordQueued($this->plan->restore(), $path, [
+            'id' => $this->id,
+            'connection' => $this->connection,
+            'queue' => $this->queue,
+            'delay' => $this->delay,
+            'parallel' => $this->parallel,
+        ]);
+
+        return $job;
+    }
+
+    /**
+     * Build the job, or the batch of parallel HLS parts, that runs the export.
+     */
+    protected function build(?string $path): ExportJob|HlsBatchJob
+    {
         if (! $this->parallel) {
             return $this->configure(new ExportJob($this->id, $this->plan, $path));
         }
@@ -170,16 +188,7 @@ class PendingQueuedExport
      */
     public function save(?string $path = null): PendingDispatch
     {
-        $job = $this->job($path);
-
-        FFMpegFake::active()?->recordQueued($this->plan->restore(), $path, [
-            'connection' => $this->connection,
-            'queue' => $this->queue,
-            'delay' => $this->delay,
-            'parallel' => $this->parallel,
-        ]);
-
-        return new PendingDispatch($job);
+        return new PendingDispatch($this->job($path));
     }
 
     /**
