@@ -304,7 +304,7 @@ class FakeMedia
         $stream['sample_rate'] = isset($stream['sample_rate']) ? (string) $stream['sample_rate'] : null;
         $stream['start_time'] = sprintf('%.6F', $stream['start_time'] ?? 0);
         $stream['duration'] = isset($stream['duration']) ? sprintf('%.6F', $stream['duration']) : null;
-        $stream['disposition'] = ['default' => 1, 'forced' => 0, 'attached_pic' => 0] + ($stream['disposition'] ?? []);
+        $stream['disposition'] = ($stream['disposition'] ?? []) + ['default' => 1, 'forced' => 0, 'attached_pic' => 0];
         $stream['tags'] = ($stream['tags'] ?? []) + ['language' => 'und'];
 
         return array_filter($stream, fn (mixed $value): bool => $value !== null);

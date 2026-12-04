@@ -24,7 +24,8 @@ use ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake;
  * @method static void assertQueuedTimes(string|array|\Closure $export, int $times = 1)
  * @method static void assertNotQueued(string|array|\Closure $export)
  * @method static void assertNothingQueued()
- * @method static \ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake failSaving(string $path, string $category = 'exit', ?string $diagnostics = null)
+ * @method static \ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake failSaving(string $path, string $category = 'exit', ?string $diagnostics = null, ?int $times = null)
+ * @method static \ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake withCapabilities(array $capabilities)
  * @method static \ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake preventStrayMedia(bool $prevent = true)
  *
  * @see MediaOpenerFactory

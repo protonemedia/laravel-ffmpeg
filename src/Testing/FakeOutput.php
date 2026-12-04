@@ -185,7 +185,7 @@ class FakeOutput
             'bit_rate' => $stream['bitrate'] === null ? null : (string) $stream['bitrate'],
             'duration' => $stream['duration'],
             'start_time' => $start,
-            'disposition' => ['attached_pic' => $stream['attachedPic'] ? 1 : 0],
+            'disposition' => $stream['disposition'] ?? ['attached_pic' => $stream['attachedPic'] ? 1 : 0],
             'tags' => ['language' => $stream['language']],
         ], fn (mixed $value): bool => $value !== null)), $streams);
 

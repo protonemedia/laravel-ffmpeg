@@ -1898,11 +1898,27 @@ Fake uploads, the files your exports wrote, and real PNG and JPEG images still d
 <a name="fake-outputs"></a>
 #### Fake Outputs
 
-Exports publish their files to the same disks and paths as a real export, so `Storage::assertExists` and the result's `files` method work as usual. Media files are placeholders that carry the metadata of the encoded streams, so opening an export again probes its clipped duration, new size, and codecs. Frames, storyboards, and waveform images are real PNG or JPEG images at the output size. HLS and DASH playlists list one segment per segment duration, so the [playback routes](#registering-playback-routes) serve them in feature tests.
+Exports publish their files to the same disks and paths as a real export, so `Storage::assertExists` and the result's `files` method work as usual. Media files are placeholders that carry the metadata of the encoded streams, so opening an export again probes its clipped duration, new size, codecs, language tags, and dispositions. Frames, storyboards, and waveform images are real PNG or JPEG images at the output size. HLS and DASH playlists list one segment per segment duration, so the [playback routes](#registering-playback-routes) serve them in feature tests.
 
 The fake also rejects what the encoder would, such as odd dimensions for `libx264`. Progress callbacks receive 0, 50, and 100 percent of each encoding. Analysis reports fixed values: `volumedetect` reports a mean volume of -20 dB, and loudness normalization measures an input of -20 LUFS and reaches the requested target.
 
 The `still` method and [watermark image edits](#editing-the-watermark-image) read the image itself rather than asking FFprobe, so give them a real image, such as one from `UploadedFile::fake()->image()`.
+
+A [continuous HLS](#publish-continuous-hls) session publishes one segment per segment duration of its source and then completes. It reconnects at once instead of waiting out its retry delay.
+
+<a name="faking-capabilities"></a>
+#### Faking Capabilities
+
+The fake FFmpeg build lists common software encoders, muxers, filters, and protocols, but no hardware encoders or acceleration methods. To test code that checks the `capabilities` method, you may list more names with the `withCapabilities` method:
+
+```php
+FFMpeg::fake()->withCapabilities([
+    'encoders' => ['h264_nvenc'],
+    'hardware_accelerators' => ['cuda'],
+]);
+```
+
+The categories are `encoders`, `muxers`, `filters`, `bitstream_filters`, `hardware_accelerators`, `input_protocols`, and `output_protocols`. The fake encodes with any encoder, listed or not.
 
 <a name="simulating-failures"></a>
 ### Simulating Failures
@@ -1916,12 +1932,18 @@ FFMpeg::fake([
 ]);
 ```
 
-The `phase` is `probing`, `analysis`, or `encoding`, and the `category` is `input`, `dimensions`, `encoder`, `exit`, `timeout`, or `signal`. An `encoding` failure probes successfully and throws while encoding, which dispatches the `ExportFailed` event and fails a queued job, so you may test retries and failure handling. A camera described with a failure fails its RTSP snapshot with the `capture` category.
+The `phase` is `probing`, `analysis`, or `encoding`, and the `category` is `input`, `dimensions`, `encoder`, `exit`, `timeout`, or `signal`. An `encoding` failure probes successfully and throws while encoding, which dispatches the `ExportFailed` event and fails a queued job, so you may test retries and failure handling. A camera described with a failure fails its RTSP snapshot with the `capture` category, and its live session with the `source` category once its retries run out.
 
 To fail an export instead of an input, you may pass the `failSaving` method a pattern that matches the path given to the `save` method. Its inputs still probe successfully, so other exports of the same upload, such as its poster, still save:
 
 ```php
 FFMpeg::fake()->failSaving('videos/*/master.m3u8', category: 'timeout');
+```
+
+The `times` argument fails only the first attempts, such as to test a job that releases itself back onto the queue:
+
+```php
+FFMpeg::fake()->failSaving('videos/*/download.mp4', category: 'signal', times: 1);
 ```
 
 <a name="asserting-exports"></a>
@@ -1940,7 +1962,7 @@ FFMpeg::assertNotSaved('videos/1080p.mp4');
 FFMpeg::assertNothingSaved();
 ```
 
-A path pattern matches every destination and published file of an export, such as an HLS segment. The `FFMpeg::saved` method accepts the same arguments and returns the matching records as a collection:
+A path pattern matches every destination and published file of an export, such as an HLS segment. A continuous HLS session is recorded as saved once its `run` method returns, with its playlist as the path, its `LiveHlsResult` as the result, and no command. The `FFMpeg::saved` method accepts the same arguments and returns the matching records as a collection:
 
 ```php
 $export = FFMpeg::saved('videos/1/master.m3u8')->sole();

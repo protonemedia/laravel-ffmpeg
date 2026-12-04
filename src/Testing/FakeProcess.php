@@ -26,11 +26,21 @@ class FakeProcess
     ];
 
     /**
+     * The capability categories a test may add names to.
+     */
+    public const array CAPABILITIES = [
+        'encoders', 'muxers', 'filters', 'bitstream_filters', 'hardware_accelerators', 'input_protocols',
+        'output_protocols',
+    ];
+
+    /**
      * The input and output protocols the fake binaries list.
      */
     protected const array PROTOCOLS = [
-        'input' => ['concat', 'crypto', 'data', 'file', 'http', 'https', 'pipe', 'rtmp', 'rtsp', 'tcp', 'tls', 'udp'],
-        'output' => ['crypto', 'file', 'http', 'https', 'pipe', 'tcp', 'tls', 'udp'],
+        'input' => [
+            'concat', 'crypto', 'data', 'file', 'http', 'https', 'pipe', 'rtmp', 'rtp', 'rtsp', 'tcp', 'tls', 'udp',
+        ],
+        'output' => ['crypto', 'file', 'http', 'https', 'pipe', 'rtp', 'tcp', 'tls', 'udp'],
     ];
 
     /**
@@ -161,13 +171,21 @@ class FakeProcess
 
         return match ($option) {
             '-version' => "{$tool} version ".self::RELEASE." Copyright (c) 2000-2026 the FFmpeg developers\n",
-            '-protocols' => "Supported file protocols:\nInput:\n  ".implode("\n  ", self::PROTOCOLS['input'])
-                ."\nOutput:\n  ".implode("\n  ", self::PROTOCOLS['output'])."\n",
+            '-protocols' => "Supported file protocols:\nInput:\n  "
+                .implode("\n  ", $this->listed('input_protocols', self::PROTOCOLS['input']))
+                ."\nOutput:\n  ".implode("\n  ", $this->listed('output_protocols', self::PROTOCOLS['output']))."\n",
             '-encoders' => $this->encoders(),
-            '-muxers' => $this->table('Formats:', '  E  %-15s Fake muxer', self::MUXERS),
-            '-filters' => $this->table('Filters:', ' .. %-16s V->V       Fake filter', self::FILTERS),
-            '-bsfs' => "Bitstream filters:\n".implode("\n", self::BITSTREAM_FILTERS)."\n",
-            '-hwaccels' => "Hardware acceleration methods:\n\n",
+            '-muxers' => $this->table('Formats:', '  E  %-15s Fake muxer', $this->listed('muxers', self::MUXERS)),
+            '-filters' => $this->table(
+                'Filters:',
+                ' .. %-16s V->V       Fake filter',
+                $this->listed('filters', self::FILTERS),
+            ),
+            '-bsfs' => "Bitstream filters:\n"
+                .implode("\n", $this->listed('bitstream_filters', self::BITSTREAM_FILTERS))."\n",
+            '-hwaccels' => implode("\n", [
+                'Hardware acceleration methods:', ...$this->listed('hardware_accelerators', []),
+            ])."\n\n",
             default => null,
         };
     }
@@ -185,7 +203,25 @@ class FakeProcess
             }
         }
 
+        $defaults = array_merge(...array_values(self::ENCODERS));
+
+        // The package reads only the names of the encoders, so we will list the added ones as video.
+        foreach (array_diff($this->fake->addedCapabilities('encoders'), $defaults) as $encoder) {
+            $rows[] = sprintf(' V....D %-20s Fake encoder', $encoder);
+        }
+
         return "Encoders:\n V..... = Video\n A..... = Audio\n S..... = Subtitle\n ------\n".implode("\n", $rows)."\n";
+    }
+
+    /**
+     * Get the names the fake lists in the given capability category: its defaults and those the test added.
+     *
+     * @param  list<string>  $defaults
+     * @return list<string>
+     */
+    protected function listed(string $category, array $defaults): array
+    {
+        return array_values(array_unique([...$defaults, ...$this->fake->addedCapabilities($category)]));
     }
 
     /**
@@ -392,9 +428,10 @@ class FakeProcess
         foreach ($command->inputs as $input) {
             $media = $this->media($input['path'], $input['options']);
 
-            // FFmpeg first reads an RTSP camera while staging its snapshot, so we will let any
-            // failure of the camera fail that capture, the way an unreachable camera does.
-            $phases = [$media->failure['phase'] ?? null, Progress::STAGING];
+            // FFmpeg first reads an RTSP camera while staging its snapshot or running a live
+            // session, so we will let any failure of the camera fail that read, the way an
+            // unreachable camera does.
+            $phases = [$media->failure['phase'] ?? null, Progress::STAGING, 'live'];
 
             if ($media->failure !== null && in_array($this->phase, $phases, true)) {
                 return $this->fail($media);
@@ -643,7 +680,41 @@ class FakeProcess
             $encoded[] = $this->encodeStream($stream, $options, $tracks[$stream['type']], $extension);
         }
 
-        return $this->resolveDurations($encoded, $options);
+        return $this->tagStreams($this->resolveDurations($encoded, $options), $options);
+    }
+
+    /**
+     * Apply the language tags and dispositions the output options set on its streams.
+     *
+     * @param  list<array<string, mixed>>  $streams
+     * @return list<array<string, mixed>>
+     */
+    protected function tagStreams(array $streams, array $options): array
+    {
+        // A stream specifier of an output option counts the streams of the output, so we will
+        // select from the output streams numbered by their position.
+        $positions = array_map(fn (array $stream, int $position): array => [...$stream, 'index' => $position],
+            $streams, array_keys($streams));
+
+        foreach ($options as [$name, $value]) {
+            if (preg_match('/\Ametadata:s:(.+)\z/', $name, $match) && str_starts_with((string) $value, 'language=')) {
+                foreach (FakeFilters::select($positions, $match[1]) as ['index' => $position]) {
+                    $streams[$position]['language'] = substr($value, strlen('language='));
+                }
+            }
+
+            // FFmpeg replaces every flag of the stream with the given ones, and 0 clears them.
+            if (preg_match('/\Adisposition:(.+)\z/', $name, $match)) {
+                $flags = $value === '0' ? [] : explode('+', (string) $value);
+
+                foreach (FakeFilters::select($positions, $match[1]) as ['index' => $position]) {
+                    $streams[$position]['disposition'] = array_fill_keys($flags, 1)
+                        + ['default' => 0, 'forced' => 0, 'attached_pic' => 0];
+                }
+            }
+        }
+
+        return $streams;
     }
 
     /**

@@ -29,6 +29,14 @@ class StillInput implements InputSource
     }
 
     /**
+     * Get the image of the still video.
+     */
+    public function image(): Media
+    {
+        return $this->image;
+    }
+
+    /**
      * Get a stable hash that identifies the image and frame rate.
      */
     public function identity(): string

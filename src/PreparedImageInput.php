@@ -32,6 +32,14 @@ class PreparedImageInput implements InputSource
     }
 
     /**
+     * Get the image of the prepared watermark.
+     */
+    public function image(): Media
+    {
+        return $this->image;
+    }
+
+    /**
      * Get a stable hash that identifies the image and its edits.
      */
     public function identity(): string

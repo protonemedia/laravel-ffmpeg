@@ -10,6 +10,7 @@ use Illuminate\Support\Traits\Macroable;
 use InvalidArgumentException;
 use ProtoneMedia\LaravelFFMpeg\Exceptions\MediaException;
 use ProtoneMedia\LaravelFFMpeg\Execution\Workspace;
+use ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake;
 use RuntimeException;
 use Throwable;
 
@@ -310,10 +311,10 @@ class PendingLiveHls
 
             $this->supervise();
 
-            return $this->snapshot($playlist);
+            return $this->finish($playlist);
         } catch (Throwable $throwable) {
             if ($throwable === $this->interrupt) {
-                return $this->snapshot($playlist);
+                return $this->finish($playlist);
             }
 
             $failed = true;
@@ -780,12 +781,29 @@ class PendingLiveHls
      */
     protected function waitBeforeReconnecting(): void
     {
+        // The testing fake answers each attempt at once, so there is no source to wait for.
+        if (FFMpegFake::active() instanceof FFMpegFake) {
+            return;
+        }
+
         $until = hrtime(true) + (int) ($this->retryDelay * 1e9);
 
         while (hrtime(true) < $until) {
             $this->interruptIfNecessary();
             usleep(10000);
         }
+    }
+
+    /**
+     * Create the snapshot of the ended session, which the testing fake records as saved.
+     */
+    protected function finish(string $playlist): LiveHlsResult
+    {
+        $result = $this->snapshot($playlist);
+
+        FFMpegFake::active()?->recordLive($this, is_string($this->disk) ? $this->disk : null, $this->source, $result);
+
+        return $result;
     }
 
     /**

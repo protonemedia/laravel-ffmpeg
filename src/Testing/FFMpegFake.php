@@ -15,13 +15,18 @@ use InvalidArgumentException;
 use PHPUnit\Framework\Assert as PHPUnit;
 use ProtoneMedia\LaravelFFMpeg\Execution\Workspace;
 use ProtoneMedia\LaravelFFMpeg\HlsExportResult;
+use ProtoneMedia\LaravelFFMpeg\LiveHlsResult;
+use ProtoneMedia\LaravelFFMpeg\LiveHlsSource;
 use ProtoneMedia\LaravelFFMpeg\Media;
 use ProtoneMedia\LaravelFFMpeg\PendingDashExport;
 use ProtoneMedia\LaravelFFMpeg\PendingHlsExport;
 use ProtoneMedia\LaravelFFMpeg\PendingHlsMerge;
+use ProtoneMedia\LaravelFFMpeg\PendingLiveHls;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\Exportable;
+use ProtoneMedia\LaravelFFMpeg\PreparedImageInput;
 use ProtoneMedia\LaravelFFMpeg\Progress;
 use ProtoneMedia\LaravelFFMpeg\Result;
+use ProtoneMedia\LaravelFFMpeg\StillInput;
 use ProtoneMedia\LaravelFFMpeg\Support\MediaOpenerFactory;
 use ProtoneMedia\LaravelFFMpeg\UrlInput;
 use RuntimeException;
@@ -43,11 +48,18 @@ class FFMpegFake implements Fake
     protected array $inputs = [];
 
     /**
-     * The failures of the exports that save to the given path patterns.
+     * The failures of the exports that save to the given path patterns, with the attempts left to fail.
      *
-     * @var array<string, FakeMedia>
+     * @var array<string, array{failure: FakeMedia, remaining: int|null}>
      */
     protected array $failures = [];
+
+    /**
+     * The names the fake FFmpeg build lists in each capability category, besides its defaults.
+     *
+     * @var array<string, list<string>>
+     */
+    protected array $capabilities = [];
 
     /**
      * Indicates if inputs that nothing describes should throw instead of getting the default video.
@@ -118,21 +130,69 @@ class FFMpegFake implements Fake
             }
         }
 
-        $this->inputs = [...$inputs, ...$this->inputs];
+        $this->inputs = $inputs + $this->inputs;
 
         return $this;
     }
 
     /**
-     * Fail the encoding of every export that saves to a path matching the given pattern.
+     * Fail the encoding of the exports that save to a path matching the given pattern.
+     *
+     * Without a number of times, every attempt fails. Otherwise, only that many attempts fail.
      *
      * @return $this
      */
-    public function failSaving(string $path, string $category = 'exit', ?string $diagnostics = null): static
-    {
-        $this->failures[$path] = FakeMedia::failure(Progress::ENCODING, $category, $diagnostics);
+    public function failSaving(
+        string $path,
+        string $category = 'exit',
+        ?string $diagnostics = null,
+        ?int $times = null,
+    ): static {
+        if ($times !== null && $times < 1) {
+            throw new InvalidArgumentException('The number of failing attempts must be at least one.');
+        }
+
+        $this->failures[$path] = [
+            'failure' => FakeMedia::failure(Progress::ENCODING, $category, $diagnostics),
+            'remaining' => $times,
+        ];
 
         return $this;
+    }
+
+    /**
+     * List the given names in the capabilities of the fake FFmpeg build, such as a hardware encoder.
+     *
+     * @param  array<string, list<string>>  $capabilities
+     * @return $this
+     */
+    public function withCapabilities(array $capabilities): static
+    {
+        foreach ($capabilities as $category => $names) {
+            if (! in_array($category, FakeProcess::CAPABILITIES, true)) {
+                throw new InvalidArgumentException("The capability category [{$category}] must be one of: "
+                    .implode(', ', FakeProcess::CAPABILITIES).'.');
+            }
+
+            $this->capabilities[$category] = array_values(array_unique([
+                ...$this->capabilities[$category] ?? [],
+                ...$names,
+            ]));
+        }
+
+        return $this;
+    }
+
+    /**
+     * Get the names the fake FFmpeg build lists in the given capability category, besides its defaults.
+     *
+     * @return list<string>
+     *
+     * @internal
+     */
+    public function addedCapabilities(string $category): array
+    {
+        return $this->capabilities[$category] ?? [];
     }
 
     /**
@@ -165,10 +225,18 @@ class FFMpegFake implements Fake
                 $paths[] = $this->parallel[$match[1]];
             }
 
-            foreach ($this->failures as $pattern => $failure) {
-                if (array_any($paths, fn (string $candidate): bool => Str::is($pattern, $candidate))) {
-                    return $failure;
+            foreach ($this->failures as $pattern => ['failure' => $failure, 'remaining' => $remaining]) {
+                $matches = array_any($paths, fn (string $candidate): bool => Str::is($pattern, $candidate));
+
+                if ($remaining === 0 || ! $matches) {
+                    continue;
                 }
+
+                if ($remaining !== null) {
+                    $this->failures[$pattern]['remaining']--;
+                }
+
+                return $failure;
             }
         }
 
@@ -299,6 +367,28 @@ class FFMpegFake implements Fake
     }
 
     /**
+     * Record a live HLS session that ended, whether it completed, was cancelled or timed out.
+     *
+     * @internal
+     */
+    public function recordLive(
+        PendingLiveHls $live,
+        ?string $disk,
+        Media|LiveHlsSource $source,
+        LiveHlsResult $result,
+    ): void {
+        $this->saved[] = new RecordedExport(
+            $live,
+            $disk ?? config('filesystems.default'),
+            $result->playlist,
+            [$result->playlist, ...$result->segments],
+            [$source instanceof Media ? $this->input($source) : ['disk' => null, 'path' => $source->url()]],
+            [],
+            result: $result,
+        );
+    }
+
+    /**
      * Create the record of the given export.
      */
     protected function record(Exportable $builder, ?string $path, array $details): RecordedExport
@@ -356,6 +446,7 @@ class FFMpegFake implements Fake
             $source instanceof UploadedFile => ['disk' => null, 'path' => $source->getClientOriginalName()],
             $source instanceof File => ['disk' => null, 'path' => $source->getPathname()],
             $source instanceof UrlInput => ['disk' => null, 'path' => $source->url()],
+            $source instanceof StillInput, $source instanceof PreparedImageInput => $this->input($source->image()),
             default => ['disk' => null, 'path' => $source->label()],
         };
     }

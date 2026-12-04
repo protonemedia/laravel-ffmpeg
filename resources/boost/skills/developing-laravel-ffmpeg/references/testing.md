@@ -57,6 +57,8 @@ class EncodeVideoTest extends TestCase
 - Inputs must exist on their disk. Store the file first, as an upload does.
 - `still()` and watermark image edits read the image bytes, so give them `UploadedFile::fake()->image('logo.png', 400, 120)`.
 - Odd dimensions for `libx264` fail like they do with real FFmpeg.
+- The fake build lists no hardware encoders or acceleration methods. For code that branches on `FFMpeg::capabilities()`, list them with `FFMpeg::fake()->withCapabilities(['encoders' => ['h264_nvenc'], 'hardware_accelerators' => ['cuda']])`. The other categories are `muxers`, `filters`, `bitstream_filters`, `input_protocols`, and `output_protocols`.
+- A `liveHls()` session runs through the fake: it publishes one segment per segment duration of the source, completes, and is recorded as saved with its playlist path and `LiveHlsResult`. A source described with `FFMpeg::failure()` exhausts its retries at once and throws a `MediaException` with the `source` category.
 
 ## Asserting Exports
 
@@ -134,6 +136,8 @@ To fail one export while its inputs probe successfully, call `failSaving()` with
 ```php
 FFMpeg::fake()->failSaving('videos/*/hls/*', category: 'signal', diagnostics: 'Killed');
 ```
+
+Pass `times: 1` to fail only the first attempt, such as to test a job that calls `$this->release()` on a transient failure. Call the job's `handle` method twice with `withFakeQueueInteractions()`, then assert `assertReleased` on the first instance and `assertSaved` after the second.
 
 ## Inspecting Commands
 

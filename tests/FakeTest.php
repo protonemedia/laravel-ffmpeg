@@ -22,10 +22,12 @@ use ProtoneMedia\LaravelFFMpeg\Http\HlsPresentation;
 use ProtoneMedia\LaravelFFMpeg\Media;
 use ProtoneMedia\LaravelFFMpeg\PendingFrame;
 use ProtoneMedia\LaravelFFMpeg\PendingHlsExport;
+use ProtoneMedia\LaravelFFMpeg\PendingLiveHls;
 use ProtoneMedia\LaravelFFMpeg\Progress;
 use ProtoneMedia\LaravelFFMpeg\Support\FFMpeg;
 use ProtoneMedia\LaravelFFMpeg\Support\Hls;
 use ProtoneMedia\LaravelFFMpeg\Testing\RecordedExport;
+use ProtoneMedia\LaravelFFMpeg\Watermark;
 use RuntimeException;
 
 class FakeTest extends TestCase
@@ -161,6 +163,11 @@ class FakeTest extends TestCase
 
         $this->assertSame(30.0, FFMpeg::open('uploads/intro.mp4')->probe()->duration());
         $this->assertSame(5.0, FFMpeg::open('uploads/outro.mp4')->probe()->duration());
+
+        FFMpeg::fake(['uploads/*.mp4' => FFMpeg::video(duration: 8)]);
+
+        $this->assertSame(8.0, FFMpeg::open('uploads/intro.mp4')->probe()->duration());
+        $this->assertSame(8.0, FFMpeg::open('uploads/outro.mp4')->probe()->duration());
     }
 
     public function test_inputs_must_exist_on_their_disk(): void
@@ -632,6 +639,129 @@ class FakeTest extends TestCase
             RuntimeException::class,
             'Attempted to read [uploads/outro.mp4] on the [local] disk without a matching fake input.',
         );
+    }
+
+    public function test_still_and_edited_watermark_images_are_recorded_by_their_path(): void
+    {
+        Storage::put('logos/logo.png', UploadedFile::fake()->image('logo.png', 400, 120)->getContent());
+
+        FFMpeg::fake();
+
+        FFMpeg::open('logos/logo.png')->still(duration: 5)->save('videos/title.mp4');
+        FFMpeg::open('uploads/intro.mp4')
+            ->export()
+            ->watermark(FFMpeg::open('logos/logo.png'), fn (Watermark $watermark) => $watermark->grayscale())
+            ->save('videos/branded.mp4');
+
+        $logo = ['disk' => 'local', 'path' => 'logos/logo.png'];
+
+        $this->assertSame([$logo], FFMpeg::saved('videos/title.mp4')->sole()->inputs);
+        $this->assertSame($logo, FFMpeg::saved('videos/branded.mp4')->sole()->inputs[1]);
+    }
+
+    public function test_stream_tags_and_dispositions_reach_the_output(): void
+    {
+        FFMpeg::fake([
+            'uploads/intro.mp4' => FFMpeg::metadata([
+                'format' => ['duration' => '10.000000'],
+                'streams' => [
+                    ['index' => 0, 'codec_type' => 'video', 'codec_name' => 'h264', 'width' => 640, 'height' => 360],
+                    ['index' => 1, 'codec_type' => 'audio', 'codec_name' => 'aac'],
+                    ['index' => 2, 'codec_type' => 'audio', 'codec_name' => 'aac'],
+                    ['index' => 3, 'codec_type' => 'video', 'codec_name' => 'png', 'width' => 300, 'height' => 300,
+                        'disposition' => ['attached_pic' => 1]],
+                ],
+            ]),
+        ]);
+
+        FFMpeg::open('uploads/intro.mp4')
+            ->export()
+            ->map('0:V:0')
+            ->map('0:a')
+            ->map('0:v:1')
+            ->video('copy')
+            ->audio('copy')
+            ->streamMetadata('a:0', 'language', 'eng')
+            ->streamMetadata(2, 'language', 'fra')
+            ->disposition('a:1', ['dub'])
+            ->save('videos/dubbed.mkv');
+
+        $probe = FFMpeg::open('videos/dubbed.mkv')->probe();
+        [$original, $dub] = $probe->audioStreams()->values()->all();
+
+        $this->assertSame(['eng', 'fra'], [$original->language(), $dub->language()]);
+        $this->assertSame([true, false], [$original->isDefault(), $dub->isDefault()]);
+        $this->assertSame(1, $dub->get('disposition')['dub']);
+        $this->assertCount(1, $probe->coverArt());
+        $this->assertCount(1, $probe->videoStreams());
+    }
+
+    public function test_capabilities_list_what_the_test_adds(): void
+    {
+        FFMpeg::fake();
+
+        $this->assertFalse(FFMpeg::capabilities()->has('encoders', 'h264_nvenc'));
+        $this->assertSame([], FFMpeg::capabilities()->available('hardware_accelerators'));
+
+        FFMpeg::fake()->withCapabilities(['encoders' => ['h264_nvenc'], 'hardware_accelerators' => ['cuda']]);
+        FFMpeg::fake()->withCapabilities(['encoders' => ['libfdk_aac'], 'filters' => ['zscale', 'tonemap']]);
+
+        $capabilities = FFMpeg::capabilities();
+
+        $this->assertTrue($capabilities->has('encoders', 'h264_nvenc'));
+        $this->assertTrue($capabilities->has('encoders', 'libfdk_aac'));
+        $this->assertTrue($capabilities->has('encoders', 'libx264'));
+        $this->assertSame(['cuda'], $capabilities->available('hardware_accelerators'));
+        $this->assertSame([], $capabilities->missing(['filters' => ['zscale', 'tonemap', 'scale']]));
+        $this->assertThrows(
+            fn () => FFMpeg::fake()->withCapabilities(['decoders' => ['h264_cuvid']]),
+            InvalidArgumentException::class,
+            'The capability category [decoders] must be one of',
+        );
+    }
+
+    public function test_exports_fail_only_the_given_number_of_times(): void
+    {
+        FFMpeg::fake()->failSaving('videos/*.mp4', category: 'signal', times: 2);
+
+        $export = fn () => FFMpeg::open('uploads/intro.mp4')->export()->save('videos/intro.mp4');
+
+        $this->assertThrows($export, fn (MediaException $exception) => $exception->category === 'signal');
+        $this->assertThrows($export, fn (MediaException $exception) => $exception->category === 'signal');
+
+        $export();
+
+        FFMpeg::assertSavedTimes('videos/intro.mp4', 1);
+        $this->assertThrows(
+            fn () => FFMpeg::fake()->failSaving('videos/*.mp4', times: 0),
+            InvalidArgumentException::class,
+        );
+    }
+
+    public function test_live_sessions_are_recorded_and_unreachable_cameras_exhaust_their_retries(): void
+    {
+        FFMpeg::fake([
+            'rtsp://garage.local/*' => FFMpeg::video(duration: 30),
+            'rtsp://porch.local/*' => FFMpeg::failure(),
+        ]);
+
+        $result = FFMpeg::liveHls('rtsp://garage.local/stream', segmentDuration: 2, window: 6)->run('live/garage');
+
+        $this->assertSame(['completed', 15], [$result->status, $result->publishedSegments]);
+        FFMpeg::assertSaved(fn (RecordedExport $export) => $export->is(PendingLiveHls::class)
+            && $export->path === 'live/garage/index.m3u8'
+            && $export->inputs === [['disk' => null, 'path' => 'rtsp://garage.local/stream']]
+            && $export->result === $result
+            && count($export->paths) === 7);
+
+        $started = hrtime(true);
+
+        $this->assertThrows(
+            fn () => FFMpeg::liveHls('rtsp://porch.local/stream')->retry(maxRetries: 2, delay: 5)->run('live/porch'),
+            fn (MediaException $exception) => $exception->category === 'source',
+        );
+        $this->assertLessThan(1, (hrtime(true) - $started) / 1e9);
+        FFMpeg::assertNotSaved('live/porch/*');
     }
 
     public function test_inputs_must_be_described_with_the_factories(): void
