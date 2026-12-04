@@ -14,6 +14,7 @@ use ProtoneMedia\LaravelFFMpeg\Pipeline\Exportable;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\RunsAnalysis;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\ShapesCommand;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\ValidatesArtifacts;
+use ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake;
 
 /**
  * An audio-only loudness normalization.
@@ -112,13 +113,19 @@ class PendingLoudness implements Exportable, RunsAnalysis, ShapesCommand, Valida
      */
     public function save(?string $path = null): LoudnessResult
     {
-        return new LoudnessResult(
-            $this->export->save($path),
+        $export = $this->export->save($path);
+
+        $result = new LoudnessResult(
+            $export,
             $this->measurement,
             $this->normalization,
             $this->linear ? 'linear' : 'dynamic',
             $this->sampleRate,
         );
+
+        FFMpegFake::active()?->recordResult($export, $result);
+
+        return $result;
     }
 
     /**

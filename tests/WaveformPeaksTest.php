@@ -156,6 +156,25 @@ class WaveformPeaksTest extends TestCase
         $this->clean();
     }
 
+    public function test_silent_chunks_keep_the_extrema_of_their_bucket(): void
+    {
+        $silence = array_fill(0, 12045, 0);
+        $media = $this->wav('silence.wav', [
+            [-7, 5, ...$silence, -3],
+            [9, -2, ...$silence, 4],
+        ]);
+
+        $peaks = $this->pending($media, 5000)->get();
+
+        $this->assertSame([5000, 5000, 2048], $peaks->bucketFrames);
+        $this->assertSame(
+            [[[-7, 5], [0, 0], [-3, 0]], [[-2, 9], [0, 0], [0, 4]]],
+            $peaks->channels,
+        );
+
+        $this->clean();
+    }
+
     public function test_filters_describe_the_decoded_output(): void
     {
         $media = $this->wav('ramp.wav', [range(100, 110)]);

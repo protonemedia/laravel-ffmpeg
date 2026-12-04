@@ -87,6 +87,18 @@ class Workspace
     }
 
     /**
+     * Get the media staged at the given path, if any.
+     *
+     * Media that wraps another, such as a still video of an image, stages the inner media first.
+     *
+     * @internal
+     */
+    public function stagedMedia(string $path): ?Media
+    {
+        return collect($this->assets)->first(fn (array $asset): bool => $asset['path'] === $path)['media'] ?? null;
+    }
+
+    /**
      * Probe the given media once and get its metadata.
      */
     public function probe(Media $media, ?string $selector = null): Metadata

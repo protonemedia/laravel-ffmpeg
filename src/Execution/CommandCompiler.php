@@ -239,8 +239,10 @@ class CommandCompiler
 
     /**
      * Determine if the given FFmpeg option takes a value.
+     *
+     * @internal
      */
-    protected static function takesValue(string $name): bool
+    public static function takesValue(string $name): bool
     {
         return ! self::isListed($name, self::OPTIONS_WITHOUT_VALUE);
     }

@@ -11,6 +11,7 @@ use InvalidArgumentException;
 use ProtoneMedia\LaravelFFMpeg\Exceptions\MediaException;
 use ProtoneMedia\LaravelFFMpeg\Http\HlsPlaylist;
 use ProtoneMedia\LaravelFFMpeg\Http\HlsPresentation;
+use ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake;
 use RuntimeException;
 use Throwable;
 
@@ -162,7 +163,11 @@ class PendingHlsMerge
 
             $this->publishMaster($storage, $destination, $text);
 
-            return new HlsExportResult($generated, [], presentation: $presentation);
+            $result = new HlsExportResult($generated, [], presentation: $presentation);
+
+            FFMpegFake::active()?->recordMerge($this, $path, $this->destinationDisk, $result);
+
+            return $result;
         } finally {
             $this->resetComposition();
         }

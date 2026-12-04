@@ -4,11 +4,9 @@ namespace ProtoneMedia\LaravelFFMpeg\Tests;
 
 use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -46,26 +44,7 @@ class IntegrationRecipeTest extends TestCase
         DB::table('recipe_media')->insert(['id' => 1, 'source_version' => 'sha256:revision-1',
             'profile_version' => RecipeWebVideo::VERSION]);
         Event::listen(QueuedExportCompleted::class, [RecipeInventory::class, 'handle']);
-        Process::preventStrayProcesses();
-        Process::fake(function (PendingProcess $process) {
-            $tool = basename($process->command[0]);
-
-            if (in_array('-version', $process->command, true)) {
-                return Process::result(output: $tool.' version 9.0.2');
-            }
-
-            if ($tool === 'ffprobe') {
-                return Process::result(output: json_encode([
-                    'format' => ['duration' => '1'],
-                    'streams' => [['index' => 0, 'codec_type' => 'video'], ['index' => 1, 'codec_type' => 'audio']],
-                    'chapters' => [],
-                ]));
-            }
-
-            file_put_contents(end($process->command), 'encoded application derivative');
-
-            return Process::result(output: "out_time_us=1000000\nprogress=end\n");
-        });
+        FFMpeg::fake(['source.mp4' => FFMpeg::video(duration: 1)]);
     }
 
     protected function export(): PendingExport
@@ -98,7 +77,7 @@ class IntegrationRecipeTest extends TestCase
         $this->assertContains('libx264', $command);
         $this->assertContains('scale=w=640:h=-2:reset_sar=1', $command);
         $this->assertNotContains('libx264', FFMpeg::disk('recipes')->open('source.mp4')->export()->inspect());
-        Process::assertNothingRan();
+        FFMpeg::assertNothingSaved();
 
         $result = $this->export()->save('sync.mp4');
 

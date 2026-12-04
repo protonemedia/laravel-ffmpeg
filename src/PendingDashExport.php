@@ -19,6 +19,7 @@ use ProtoneMedia\LaravelFFMpeg\Pipeline\ShapesCommand;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\ShapesOutputs;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\ValidatesSelections;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\WritesManifest;
+use ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake;
 
 /**
  * A finite, unencrypted DASH export of H.264 and AAC in fragmented MP4.
@@ -267,6 +268,16 @@ class PendingDashExport implements Exportable, MeasuresDuration, PackagesArtifac
         $this->sharedHls = $enabled;
 
         return $this;
+    }
+
+    /**
+     * Get the name of every representation, in output order.
+     *
+     * @internal
+     */
+    public function representationNames(): array
+    {
+        return array_map(strval(...), array_keys($this->representations));
     }
 
     /**
@@ -571,12 +582,16 @@ class PendingDashExport implements Exportable, MeasuresDuration, PackagesArtifac
         $this->representationFiles = [];
         $result = $this->export->save($path);
 
-        return new DashExportResult(
+        $presentation = new DashExportResult(
             $result->files()->all(),
             $result->processes()->all(),
             $this->representationFiles,
             $this->sets,
         );
+
+        FFMpegFake::active()?->recordResult($result, $presentation);
+
+        return $presentation;
     }
 
     /**

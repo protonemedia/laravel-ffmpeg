@@ -51,6 +51,11 @@ You may run an export immediately or [dispatch it to a queue](#queue-conversions
 - [Running Exports](#running-exports)
     - [Progress, Results, and Failures](#progress-results-and-failures)
     - [Queueing Conversions](#queue-conversions)
+- [Testing Your Application](#testing-your-application)
+    - [Faking FFmpeg](#faking-ffmpeg)
+    - [Simulating Failures](#simulating-failures)
+    - [Asserting Exports](#asserting-exports)
+    - [Testing Queued Exports](#testing-queued-exports)
 - [Deployment and Development](#deployment-and-development)
     - [Configuration and Security](#configuration-and-security)
     - [Testing and Development](#testing-and-development)
@@ -1787,6 +1792,240 @@ Event::listen(QueuedExportCompleted::class, function ($event) {
 ```
 
 Listeners must tolerate duplicate delivery and should keep the inventories for cleanup. The final master of a parallel export owns the files of its parts, while a `mergeHls` composition borrows its sources. See the [application integration recipes](docs/integrations.md) for versioned profiles, durable inventories, and media-library integration.
+
+<a name="testing-your-application"></a>
+## Testing Your Application
+
+The `FFMpeg::fake` method replaces FFmpeg and FFprobe with a fake, so your feature tests need no binaries and don't wait for encodes. Builders, validation, storage, events, and queued jobs keep running as they do in production, while the fake answers every probe and writes a placeholder file for every output.
+
+<a name="faking-ffmpeg"></a>
+### Faking FFmpeg
+
+To fake FFmpeg, call the `fake` method before the code under test runs, then assert what your application exported:
+
+```php
+namespace Tests\Feature;
+
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use ProtoneMedia\LaravelFFMpeg\Support\FFMpeg;
+use Tests\TestCase;
+
+class VideoUploadTest extends TestCase
+{
+    public function test_uploaded_videos_get_a_poster(): void
+    {
+        Storage::fake('uploads');
+
+        FFMpeg::fake();
+
+        $this->post('/videos', [
+            'video' => UploadedFile::fake()->create('intro.mp4', 2048, 'video/mp4'),
+        ]);
+
+        FFMpeg::assertSaved('posters/*.jpg');
+    }
+}
+```
+
+Every input probes as a ten-second 1920x1080 H.264 video at 30 frames per second with stereo AAC audio. Inputs with a PNG, JPEG, audio, or subtitle extension probe as that kind of file, and real PNG and JPEG images keep their size. Inputs must still exist on their disk, so a wrong disk or path fails the way it does in production.
+
+<a name="describing-fake-inputs"></a>
+#### Describing Inputs
+
+To give an input other metadata, you may pass the `fake` method an array of path patterns and fake media. A pattern matches the path on the input's disk, the URL given to `openUrl` or `openRtsp`, or the original name of an uploaded file, and may contain `*` wildcards:
+
+```php
+FFMpeg::fake([
+    'uploads/long.mp4' => FFMpeg::video(duration: 754.2),
+    'uploads/vertical-*.mov' => FFMpeg::video(width: 1080, height: 1920, codec: 'hevc'),
+    'uploads/silent.mp4' => FFMpeg::video(audio: false),
+    'podcasts/*.mp3' => FFMpeg::audio(duration: 3600, channels: 1),
+    'logos/*.png' => FFMpeg::image(width: 400, height: 120),
+    'https://cdn.example.com/*' => FFMpeg::video(frameRate: 25),
+]);
+```
+
+The first matching pattern wins. Calling `fake` again keeps the recorded exports and places the new patterns ahead of the earlier ones, so a single test may override what its `setUp` method described.
+
+The `FFMpeg::metadata` method accepts FFprobe's JSON output as an array, for anything the other factories don't describe:
+
+```php
+FFMpeg::fake([
+    'uploads/master.mov' => FFMpeg::metadata([
+        'format' => ['duration' => '12.000000'],
+        'streams' => [
+            ['index' => 0, 'codec_type' => 'video', 'codec_name' => 'prores', 'width' => 3840, 'height' => 2160],
+        ],
+    ]),
+]);
+```
+
+To post a file that carries its own description, you may call the `upload` method on any fake media. Every copy your application stores probes the same, whatever name it gets, so no pattern is needed:
+
+```php
+$this->post('/podcasts', [
+    'episode' => FFMpeg::audio(duration: 3600, channels: 1)->upload('episode.mp3'),
+]);
+```
+
+The upload is an `Illuminate\Http\Testing\File` that reports the MIME type matching its streams, such as `video/mp4` for a video named `intro.mp4`. Its content is only a few hundred bytes, so you may call its `size` method to pass a `min` validation rule. An `FFMpeg::image` upload is a real PNG or JPEG at its size, so it also passes Laravel's `image` and `dimensions` rules.
+
+<a name="preventing-stray-media"></a>
+#### Preventing Stray Media
+
+To make sure every input your tests open is described, you may call the `preventStrayMedia` method, such as in the `setUp` method of your base test case. An input that matches no pattern then throws a `RuntimeException` naming its path and disk, instead of probing as the default video:
+
+```php
+namespace Tests;
+
+use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use ProtoneMedia\LaravelFFMpeg\Support\FFMpeg;
+
+abstract class TestCase extends BaseTestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        FFMpeg::fake()->preventStrayMedia();
+    }
+}
+```
+
+Fake uploads, the files your exports wrote, and real PNG and JPEG images still describe themselves.
+
+<a name="fake-outputs"></a>
+#### Fake Outputs
+
+Exports publish their files to the same disks and paths as a real export, so `Storage::assertExists` and the result's `files` method work as usual. Media files are placeholders that carry the metadata of the encoded streams, so opening an export again probes its clipped duration, new size, codecs, metadata tags, and dispositions. Like FFmpeg, the fake turns a rotated phone video upright before its filters run, and a copied stream keeps its rotation. Frames, storyboards, and waveform images are real PNG or JPEG images at the output size. HLS and DASH playlists list one segment per segment duration, so the [playback routes](#registering-playback-routes) serve them in feature tests. Real FFmpeg can only cut copied video at its keyframes, so check the segments of a copied HLS stream against a real build.
+
+The fake also rejects what FFmpeg would, such as odd dimensions for `libx264` with a 4:2:0 pixel format, a crop larger than its input, and an H.264 stream in a WebM file. Progress callbacks receive 0, 50, and 100 percent of each encoding. Analysis reports fixed values: `volumedetect` reports a mean volume of -20 dB, and loudness normalization measures an input of -20 LUFS and reaches the requested target.
+
+The `still` method and [watermark image edits](#editing-the-watermark-image) read the image itself rather than asking FFprobe, so give them a real image, such as one from `UploadedFile::fake()->image()`.
+
+A [continuous HLS](#publish-continuous-hls) session publishes one segment per segment duration of its source and then completes. It reconnects at once instead of waiting out its retry delay.
+
+<a name="faking-capabilities"></a>
+#### Faking Capabilities
+
+The fake FFmpeg build lists common software encoders, muxers, filters, and protocols, but no hardware encoders or acceleration methods. To test code that checks the `capabilities` method, you may list more names with the `withCapabilities` method:
+
+```php
+FFMpeg::fake()->withCapabilities([
+    'encoders' => ['h264_nvenc'],
+    'hardware_accelerators' => ['cuda'],
+]);
+```
+
+The categories are `encoders`, `muxers`, `filters`, `bitstream_filters`, `hardware_accelerators`, `input_protocols`, and `output_protocols`. The fake encodes with any encoder, listed or not.
+
+<a name="simulating-failures"></a>
+### Simulating Failures
+
+To make an input fail, describe it with the `FFMpeg::failure` method. By default, probing fails the way it does for a corrupt upload, so the `isValid` method returns `false` and exports throw a `MediaException`:
+
+```php
+FFMpeg::fake([
+    'uploads/broken.mp4' => FFMpeg::failure(),
+    'uploads/huge.mov' => FFMpeg::failure(phase: 'encoding', category: 'signal', diagnostics: 'Killed'),
+]);
+```
+
+The `phase` is `probing`, `analysis`, or `encoding`, and the `category` is `input`, `dimensions`, `encoder`, `exit`, `timeout`, or `signal`. An `encoding` failure probes successfully and throws while encoding, which dispatches the `ExportFailed` event and fails a queued job, so you may test retries and failure handling. A camera described with a failure fails its RTSP snapshot with the `capture` category, and its live session with the `source` category once its retries run out.
+
+To fail an export instead of an input, you may pass the `failSaving` method a pattern that matches the path given to the `save` method. Its inputs still probe successfully, so other exports of the same upload, such as its poster, still save:
+
+```php
+FFMpeg::fake()->failSaving('videos/*/master.m3u8', category: 'timeout');
+```
+
+The `times` argument fails only the first attempts, such as to test a job that releases itself back onto the queue:
+
+```php
+FFMpeg::fake()->failSaving('videos/*/download.mp4', category: 'signal', times: 1);
+```
+
+The `failSaving` method fails an encoding, so it doesn't apply to [combined HLS presentations](#combine-completed-hls-presentations), which encode nothing, or to continuous HLS sessions. To fail a live session, describe its camera with a failure instead.
+
+<a name="asserting-exports"></a>
+### Asserting Exports
+
+The fake records every export your application saves or queues. Each assertion accepts a path pattern, an array of expected properties, or a closure that receives a `RecordedExport`:
+
+```php
+use ProtoneMedia\LaravelFFMpeg\Testing\RecordedExport;
+
+FFMpeg::assertSaved('videos/720p.mp4');
+FFMpeg::assertSaved(['disk' => 'videos', 'path' => 'videos/720p.mp4']);
+FFMpeg::assertSaved(fn (RecordedExport $export) => $export->hasOption('-crf:v', 23));
+FFMpeg::assertSavedTimes('thumbnails/*.jpg', 3);
+FFMpeg::assertNotSaved('videos/1080p.mp4');
+FFMpeg::assertNothingSaved();
+```
+
+A path pattern matches every destination and published file of an export, such as an HLS segment. A continuous HLS session is recorded as saved once its `run` method returns, with its playlist as the path, its `LiveHlsResult` as the result, and no command. The `FFMpeg::saved` method accepts the same arguments and returns the matching records as a collection:
+
+```php
+$export = FFMpeg::saved('videos/1/master.m3u8')->sole();
+
+$export->builder; // The builder, such as a PendingHlsExport, which the is method checks.
+$export->disk;
+$export->path;
+$export->paths; // Every destination and published file.
+$export->inputs; // The disk and path, URL, or filename of each input.
+$export->command; // The redacted command, as the inspect method returns it.
+$export->result; // The result your application received, or null for a queued export.
+```
+
+HLS compiles every variant as a separate output of one command, so the `variant` method returns an HLS variant or DASH representation with its own `hasOption` method:
+
+```php
+$this->assertSame(['360p', '720p'], $export->variants);
+$this->assertTrue($export->variant('720p')->hasOption('-b:v', '2500k'));
+```
+
+To compare an export with an encoding profile, the `matches` method checks that it compiled the same command as the given builder:
+
+```php
+$profile = FFMpeg::disk('uploads')
+    ->open('videos/intro.mov')
+    ->export()
+    ->video('libx264', crf: 23)
+    ->audio('aac', bitrate: '128k');
+
+$this->assertTrue($export->matches($profile));
+```
+
+> [!NOTE]
+> The fake proves your application's flow, not the media. Test codec and filter behavior against a real FFmpeg build of release 9.0 or later.
+
+<a name="testing-queued-exports"></a>
+### Testing Queued Exports
+
+The fake records a queued export once it's dispatched, and the job still runs. On Laravel's `sync` test queue, the job runs through the fake right away, so `assertSaved` passes as well and your `QueuedExportCompleted` listeners receive the fake result:
+
+```php
+FFMpeg::assertQueued(['path' => 'videos/1/master.m3u8', 'queue' => 'media']);
+FFMpeg::assertSaved('videos/1/master.m3u8');
+```
+
+Queued records also carry the `connection`, `queue`, and `parallel` properties, as the job has them after your `configureJob` callback. To assert the dispatch without running the job, you may fake the queue as well. The fake records the export before dispatching it, so `assertQueued`, `assertQueuedTimes`, `assertNotQueued`, and `assertNothingQueued` still work:
+
+```php
+use Illuminate\Support\Facades\Queue;
+
+Queue::fake();
+
+FFMpeg::fake();
+
+// Run the code that queues the export...
+
+FFMpeg::assertQueued('videos/1/master.m3u8');
+FFMpeg::assertNothingSaved();
+```
+
+A failing `assertSaved` suggests `assertQueued` for an export that was only queued. A job built with the `job` method for a chain is recorded as queued once it's built, and as saved once it runs. A parallel HLS export dispatches a batch, which needs the `job_batches` table, and records the merged master playlist as saved.
 
 <a name="deployment-and-development"></a>
 ## Deployment and Development

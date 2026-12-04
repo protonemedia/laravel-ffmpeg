@@ -12,6 +12,7 @@ use ProtoneMedia\LaravelFFMpeg\Pipeline\Exportable;
 use ProtoneMedia\LaravelFFMpeg\Queue\ExportJob;
 use ProtoneMedia\LaravelFFMpeg\Queue\ExportPlan;
 use ProtoneMedia\LaravelFFMpeg\Queue\HlsBatchJob;
+use ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake;
 
 /**
  * An export that runs on the queue, as a single job or as a parallel HLS batch.
@@ -94,6 +95,26 @@ class PendingQueuedExport
      * Build the job without dispatching it, for use with Bus::chain() and Bus::batch().
      */
     public function job(?string $path = null): ExportJob|HlsBatchJob
+    {
+        $job = $this->build($path);
+
+        // The job callback may move the job to another connection or queue, so we will
+        // record where the configured job is actually dispatched to.
+        FFMpegFake::active()?->recordQueued($this->plan->restore(), $path, [
+            'id' => $this->id,
+            'connection' => $job->connection,
+            'queue' => $job->queue,
+            'delay' => $job->delay,
+            'parallel' => $this->parallel,
+        ]);
+
+        return $job;
+    }
+
+    /**
+     * Build the job, or the batch of parallel HLS parts, that runs the export.
+     */
+    protected function build(?string $path): ExportJob|HlsBatchJob
     {
         if (! $this->parallel) {
             return $this->configure(new ExportJob($this->id, $this->plan, $path));

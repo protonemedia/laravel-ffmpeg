@@ -37,6 +37,7 @@
         "mockery/mockery": "^1.4.4",
         "nesbot/carbon": "^2.66|^3.0",
         "orchestra/testbench": "^11.0",
+        "phpstan/phpstan": "<2.4",
         "phpunit/phpunit": "^11.5.3|^12.5.12",
         "rector/rector": "^2.3"
     },

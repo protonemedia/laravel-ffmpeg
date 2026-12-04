@@ -12,6 +12,7 @@ use ProtoneMedia\LaravelFFMpeg\Pipeline\Exportable;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\MeasuresDuration;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\PackagesArtifacts;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\ShapesCommand;
+use ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake;
 
 /**
  * The audio peaks of a waveform as data, separate from the waveform image operation.
@@ -158,7 +159,12 @@ class PendingWaveformPeaks implements Exportable, MeasuresDuration, PackagesArti
      */
     public function save(?string $path = null): WaveformPeaksResult
     {
-        return new WaveformPeaksResult($this->export->save($path), $this->peaks);
+        $export = $this->export->save($path);
+        $result = new WaveformPeaksResult($export, $this->peaks);
+
+        FFMpegFake::active()?->recordResult($export, $result);
+
+        return $result;
     }
 
     /**
@@ -401,6 +407,19 @@ class PendingWaveformPeaks implements Exportable, MeasuresDuration, PackagesArti
 
             if ($bytes === false || strlen($bytes) !== $take * $frameBytes) {
                 throw MediaException::validation('Cannot read complete PCM frames.', 'filesystem');
+            }
+
+            // Digital silence is common in recordings and is all the testing fake decodes, so we
+            // will skip unpacking a chunk of zero samples, which leaves only zero to compare.
+            if (strspn($bytes, "\0") === strlen($bytes)) {
+                foreach (array_keys($min) as $channel) {
+                    $min[$channel] = min($min[$channel], 0);
+                    $max[$channel] = max($max[$channel], 0);
+                }
+
+                $remaining -= $take;
+
+                continue;
             }
 
             // The v format is unsigned little-endian 16-bit, independent of the host
