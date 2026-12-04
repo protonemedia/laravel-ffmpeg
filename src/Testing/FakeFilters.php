@@ -34,7 +34,9 @@ class FakeFilters
             $character = $value[$index];
 
             if ($character === '\\' && $index + 1 < strlen($value)) {
-                $current .= $character.$value[++$index];
+                $index++;
+
+                $current .= $character.$value[$index];
 
                 continue;
             }
@@ -73,10 +75,10 @@ class FakeFilters
         }
 
         if (ctype_digit($specifier)) {
-            return array_values(array_filter(
-                $streams,
-                fn (array $stream): bool => $stream['index'] === (int) $specifier,
-            ));
+            return collect($streams)
+                ->filter(fn (array $stream): bool => $stream['index'] === (int) $specifier)
+                ->values()
+                ->all();
         }
 
         [$type, $number] = array_pad(explode(':', $specifier, 2), 2, null);
@@ -87,14 +89,19 @@ class FakeFilters
             [$number, $language] = [null, $match[1]];
         }
 
-        $matching = array_values(array_filter($streams, fn (array $stream): bool => match ($type) {
-            'v' => $stream['type'] === 'video',
-            'V' => $stream['type'] === 'video' && ! ($stream['disposition']['attached_pic'] ?? 0),
-            'a' => $stream['type'] === 'audio',
-            's' => $stream['type'] === 'subtitle',
-            'd' => $stream['type'] === 'data',
-            default => false,
-        } && ($language === null || ($stream['tags']['language'] ?? 'und') === $language)));
+        $matching = collect($streams)
+            ->filter(fn (array $stream): bool => match ($type) {
+                'v' => $stream['type'] === 'video',
+                'V' => $stream['type'] === 'video' && ! ($stream['disposition']['attached_pic'] ?? 0),
+                'a' => $stream['type'] === 'audio',
+                's' => $stream['type'] === 'subtitle',
+                'd' => $stream['type'] === 'data',
+                default => false,
+            })
+            ->filter(fn (array $stream): bool => $language === null
+                || ($stream['tags']['language'] ?? 'und') === $language)
+            ->values()
+            ->all();
 
         if ($number === null || ! ctype_digit($number)) {
             return $matching;
@@ -122,13 +129,14 @@ class FakeFilters
                 continue;
             }
 
-            $sources = array_map(
-                fn (string $pad): ?array => static::pad($pad, $inputs, $labels),
-                static::pads($match[1]),
-            );
+            $sources = collect(static::pads($match[1]))
+                ->map(fn (string $pad): ?array => static::pad($pad, $inputs, $labels))
+                ->filter()
+                ->values()
+                ->all();
 
             $outputs = static::pads($match[3]);
-            $streams = static::chain($match[2], array_values(array_filter($sources)), count($outputs));
+            $streams = static::chain($match[2], $sources, count($outputs));
 
             foreach ($streams as $index => $stream) {
                 $labels[$outputs[$index]] = $stream;
@@ -292,7 +300,7 @@ class FakeFilters
 
         return match ($name) {
             'scale' => static::scale($stream, $options),
-            'pad', 'crop' => static::frame($stream, $name, $options),
+            'pad', 'crop' => static::cropOrPad($stream, $name, $options),
             'transpose' => [...$stream, 'width' => $stream['height'], 'height' => $stream['width']],
             'hstack' => [...$stream, 'width' => $stream['width'] * (int) ($options['inputs'] ?? $inputs)],
             'vstack' => [...$stream, 'height' => $stream['height'] * (int) ($options['inputs'] ?? $inputs)],
@@ -302,9 +310,8 @@ class FakeFilters
             'palettegen' => [...$stream, 'type' => 'video', 'width' => 16, 'height' => 16],
             'trim', 'atrim' => static::trim($stream, $options),
             'setpts', 'asetpts' => static::retime($stream, (string) ($options['expr'] ?? $options[0] ?? '')),
-            'atempo' => [...$stream, 'duration' => $stream['duration'] / (static::number($options[0] ?? null) ?: 1)],
-            'aresample' => [...$stream, 'sampleRate' => (int) (static::number($options['osr']
-                ?? $options['out_sample_rate'] ?? $options[0] ?? null) ?: $stream['sampleRate'])],
+            'atempo' => static::tempo($stream, $options),
+            'aresample' => static::resample($stream, $options),
             'aformat' => static::audioFormat($stream, $options),
             'pan' => [...$stream, 'channels' => static::channels(explode('|', (string) ($options[0] ?? ''))[0])
                 ?? $stream['channels']],
@@ -434,9 +441,9 @@ class FakeFilters
      * @param  array<int|string, string>  $options
      * @return array<string, mixed>
      */
-    protected static function frame(array $stream, string $filter, array $options): array
+    protected static function cropOrPad(array $stream, string $filter, array $options): array
     {
-        $framed = static::resize(
+        $sized = static::resize(
             $stream,
             $options['w'] ?? $options['width'] ?? $options[0] ?? null,
             $options['h'] ?? $options['height'] ?? $options[1] ?? null,
@@ -445,17 +452,49 @@ class FakeFilters
         // A crop cannot be larger than its input and a pad cannot be smaller, so FFmpeg
         // fails to configure the filter graph, which the process reports as an error
         // before it writes anything to the output.
-        $larger = $framed['width'] > $stream['width'] || $framed['height'] > $stream['height'];
-        $smaller = $framed['width'] < $stream['width'] || $framed['height'] < $stream['height'];
+        $larger = $sized['width'] > $stream['width'] || $sized['height'] > $stream['height'];
+        $smaller = $sized['width'] < $stream['width'] || $sized['height'] < $stream['height'];
 
         $error = match (true) {
             $filter === 'crop' && $larger => 'Invalid too big or non positive size for width '
-                ."'{$framed['width']}' or height '{$framed['height']}'",
+                ."'{$sized['width']}' or height '{$sized['height']}'",
             $filter === 'pad' && $smaller => 'Padded dimensions cannot be smaller than input dimensions.',
             default => null,
         };
 
-        return $error === null ? $framed : [...$framed, 'error' => "[Parsed_{$filter}_0 @ 0x5f3a2c0] {$error}\n"];
+        if ($error === null) {
+            return $sized;
+        }
+
+        return [...$sized, 'error' => FakeProcess::diagnostic("Parsed_{$filter}_0", $error)];
+    }
+
+    /**
+     * Change the duration of the audio by the tempo of an atempo filter.
+     *
+     * @param  array<string, mixed>  $stream
+     * @param  array<int|string, string>  $options
+     * @return array<string, mixed>
+     */
+    protected static function tempo(array $stream, array $options): array
+    {
+        $tempo = static::number($options[0] ?? null);
+
+        return [...$stream, 'duration' => $stream['duration'] / ($tempo ?: 1)];
+    }
+
+    /**
+     * Change the sample rate of the audio to the rate of an aresample filter, if it names one.
+     *
+     * @param  array<string, mixed>  $stream
+     * @param  array<int|string, string>  $options
+     * @return array<string, mixed>
+     */
+    protected static function resample(array $stream, array $options): array
+    {
+        $rate = static::number($options['osr'] ?? $options['out_sample_rate'] ?? $options[0] ?? null);
+
+        return [...$stream, 'sampleRate' => $rate ? (int) $rate : $stream['sampleRate']];
     }
 
     /**

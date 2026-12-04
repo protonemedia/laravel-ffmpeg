@@ -70,8 +70,15 @@ class FakeOutput
             'webvtt' => $this->writeSubtitles(...),
             'image2', 'image2pipe' => $this->writeImages(...),
             's16le' => $this->writePcm(...),
-            default => fn () => $this->writeMedia($path, $options, $streams, $tags),
+            default => null,
         };
+
+        // Every other format is a media file, which also carries the container tags of the output.
+        if ($write === null) {
+            $this->writeMedia($path, $options, $streams, $tags);
+
+            return;
+        }
 
         $write($path, $options, $streams);
     }
@@ -126,7 +133,7 @@ class FakeOutput
         $samples = (int) round($stream['duration'] * ($stream['sampleRate'] ?: 48000)) * ($stream['channels'] ?: 1);
 
         foreach (['n_samples' => $samples, 'mean_volume' => '-20.0 dB', 'max_volume' => '-3.0 dB'] as $name => $value) {
-            $this->diagnostics .= "[Parsed_volumedetect_0 @ 0x5f3a2c0] {$name}: {$value}\n";
+            $this->diagnostics .= FakeProcess::diagnostic('Parsed_volumedetect_0', "{$name}: {$value}");
         }
     }
 

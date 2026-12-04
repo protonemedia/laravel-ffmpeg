@@ -152,7 +152,7 @@ class FakeMedia
         // to classify the failure, so the exception matches the one production throws.
         $diagnostics ??= match ($category) {
             'input' => '[input]: Invalid data found when processing input',
-            'dimensions' => '[libx264 @ 0x5f3a2c0] width not divisible by 2 (1919x1080)',
+            'dimensions' => FakeProcess::diagnostic('libx264', 'width not divisible by 2 (1919x1080)'),
             'encoder' => "Unknown encoder 'libx264'",
             'exit', 'timeout', 'signal' => '',
             default => throw new InvalidArgumentException(
@@ -228,7 +228,7 @@ class FakeMedia
     public function upload(string $name): File
     {
         $types = array_column($this->metadata['streams'], 'codec_type');
-        $kind = in_array('video', $types, true) ? 'video' : ($types[0] ?? '');
+        $kind = in_array('video', $types, true) ? 'video' : Arr::first($types, default: '');
 
         $mimeType = Arr::first(
             MimeType::getMimeTypes()->getMimeTypes(pathinfo($name, PATHINFO_EXTENSION)),

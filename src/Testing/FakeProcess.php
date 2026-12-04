@@ -6,6 +6,9 @@ use Illuminate\Support\Arr;
 use ProtoneMedia\LaravelFFMpeg\Exceptions\MediaException;
 use ProtoneMedia\LaravelFFMpeg\Execution\Workspace;
 use ProtoneMedia\LaravelFFMpeg\Progress;
+use ProtoneMedia\LaravelFFMpeg\Testing\Concerns\AnswersProbes;
+use ProtoneMedia\LaravelFFMpeg\Testing\Concerns\ListsCapabilities;
+use ProtoneMedia\LaravelFFMpeg\Testing\Concerns\RejectsOutputs;
 
 /**
  * Answers one FFmpeg or FFprobe command the way the binary would, without running a process.
@@ -14,17 +17,7 @@ use ProtoneMedia\LaravelFFMpeg\Progress;
  */
 class FakeProcess
 {
-    /**
-     * The release the fake binaries report.
-     */
-    protected const string RELEASE = '9.0.2';
-
-    /**
-     * The options that ask a binary for its version or one of its capability listings.
-     */
-    protected const array LISTINGS = [
-        '-version', '-protocols', '-encoders', '-muxers', '-filters', '-bsfs', '-hwaccels',
-    ];
+    use AnswersProbes, ListsCapabilities, RejectsOutputs;
 
     /**
      * The capability categories a test may add names to.
@@ -32,79 +25,6 @@ class FakeProcess
     public const array CAPABILITIES = [
         'encoders', 'muxers', 'filters', 'bitstream_filters', 'hardware_accelerators', 'input_protocols',
         'output_protocols',
-    ];
-
-    /**
-     * The input and output protocols the fake binaries list.
-     */
-    protected const array PROTOCOLS = [
-        'input' => [
-            'concat', 'crypto', 'data', 'file', 'http', 'https', 'pipe', 'rtmp', 'rtp', 'rtsp', 'tcp', 'tls', 'udp',
-        ],
-        'output' => ['crypto', 'file', 'http', 'https', 'pipe', 'rtp', 'tcp', 'tls', 'udp'],
-    ];
-
-    /**
-     * The video, audio and subtitle encoders the fake FFmpeg lists.
-     */
-    protected const array ENCODERS = [
-        'V' => ['libx264', 'libx265', 'libvpx', 'libvpx-vp9', 'libsvtav1', 'libaom-av1', 'mjpeg', 'png', 'gif', 'ffv1'],
-        'A' => ['aac', 'libmp3lame', 'libopus', 'libvorbis', 'flac', 'pcm_s16le', 'pcm_f64le'],
-        'S' => ['webvtt', 'mov_text', 'ass', 'srt'],
-    ];
-
-    /**
-     * The muxers the fake FFmpeg lists.
-     */
-    protected const array MUXERS = [
-        'adts', 'dash', 'flac', 'gif', 'hls', 'image2', 'ipod', 'matroska', 'mov', 'mp3', 'mp4', 'mpegts', 'null',
-        'nut', 'ogg', 'opus', 's16le', 'wav', 'webm', 'webvtt',
-    ];
-
-    /**
-     * The filters the fake FFmpeg lists.
-     */
-    protected const array FILTERS = [
-        'adelay', 'aformat', 'amix', 'anull', 'apad', 'aresample', 'asetpts', 'atempo', 'atrim', 'colorchannelmixer',
-        'concat', 'crop', 'drawbox', 'drawtext', 'format', 'fps', 'hstack', 'loudnorm', 'movie', 'overlay', 'pad',
-        'palettegen', 'paletteuse', 'scale', 'setpts', 'settb', 'showwavespic', 'split', 'subtitles', 'tile', 'tpad',
-        'transpose', 'trim', 'volume', 'volumedetect', 'vstack',
-    ];
-
-    /**
-     * The bitstream filters the fake FFmpeg lists.
-     */
-    protected const array BITSTREAM_FILTERS = ['aac_adtstoasc', 'h264_mp4toannexb', 'hevc_mp4toannexb', 'null'];
-
-    /**
-     * The FFprobe options that take no value.
-     */
-    protected const array PROBE_FLAGS = [
-        'show_format', 'show_streams', 'show_chapters', 'show_packets', 'show_frames', 'count_frames',
-        'count_packets', 'hide_banner', 'show_programs', 'show_error',
-    ];
-
-    /**
-     * The section of each list in the FFprobe output, as the -show_entries option names it.
-     */
-    protected const array SECTIONS = [
-        'streams' => 'stream', 'packets' => 'packet', 'frames' => 'frame', 'chapters' => 'chapter',
-    ];
-
-    /**
-     * The codecs each muxer accepts for the stream types it restricts.
-     */
-    protected const array MUXER_CODECS = [
-        'webm' => ['video' => ['vp8', 'vp9', 'av1'], 'audio' => ['vorbis', 'opus'], 'subtitle' => ['webvtt']],
-        'mp3' => ['audio' => ['mp3']],
-    ];
-
-    /**
-     * The error each muxer writes when it gets a codec it does not accept.
-     */
-    protected const array MUXER_ERRORS = [
-        'webm' => 'Only VP8 or VP9 or AV1 video and Vorbis or Opus audio and WebVTT subtitles are supported for WebM.',
-        'mp3' => 'Invalid audio stream. Exactly one MP3 audio stream is required.',
     ];
 
     /**
@@ -127,11 +47,6 @@ class FakeProcess
         'flac' => [null, 'flac'], 'ogg' => ['theora', 'vorbis'], 'opus' => [null, 'opus'], 'gif' => ['gif', null],
         'png' => ['png', null], 'jpg' => ['mjpeg', null], 'jpeg' => ['mjpeg', null], 'avi' => ['mpeg4', 'mp3'],
     ];
-
-    /**
-     * The encoder FFmpeg picks by default for each codec that refuses odd 4:2:0 dimensions.
-     */
-    protected const array DEFAULT_ENCODERS = ['h264' => 'libx264', 'hevc' => 'libx265'];
 
     /**
      * Create a new fake process instance.
@@ -187,322 +102,6 @@ class FakeProcess
     }
 
     /**
-     * Get the version or capability listing the command asks for, if it asks for one.
-     */
-    protected function listing(string $tool): ?string
-    {
-        $option = collect($this->command)->first(fn (string $token): bool => in_array($token, self::LISTINGS, true));
-
-        return match ($option) {
-            '-version' => "{$tool} version ".self::RELEASE." Copyright (c) 2000-2026 the FFmpeg developers\n",
-            '-protocols' => "Supported file protocols:\nInput:\n  "
-                .implode("\n  ", $this->listed('input_protocols', self::PROTOCOLS['input']))
-                ."\nOutput:\n  ".implode("\n  ", $this->listed('output_protocols', self::PROTOCOLS['output']))."\n",
-            '-encoders' => $this->encoders(),
-            '-muxers' => $this->table('Formats:', '  E  %-15s Fake muxer', $this->listed('muxers', self::MUXERS)),
-            '-filters' => $this->table(
-                'Filters:',
-                ' .. %-16s V->V       Fake filter',
-                $this->listed('filters', self::FILTERS),
-            ),
-            '-bsfs' => "Bitstream filters:\n"
-                .implode("\n", $this->listed('bitstream_filters', self::BITSTREAM_FILTERS))."\n",
-            '-hwaccels' => implode("\n", [
-                'Hardware acceleration methods:', ...$this->listed('hardware_accelerators', []),
-            ])."\n\n",
-            default => null,
-        };
-    }
-
-    /**
-     * Get the encoder listing of the fake FFmpeg.
-     */
-    protected function encoders(): string
-    {
-        $rows = [];
-
-        foreach (self::ENCODERS as $type => $encoders) {
-            foreach ($encoders as $encoder) {
-                $rows[] = sprintf(' %s....D %-20s Fake encoder', $type, $encoder);
-            }
-        }
-
-        $defaults = array_merge(...array_values(self::ENCODERS));
-
-        // The package reads only the names of the encoders, so we will list the added ones as video.
-        foreach (array_diff($this->fake->addedCapabilities('encoders'), $defaults) as $encoder) {
-            $rows[] = sprintf(' V....D %-20s Fake encoder', $encoder);
-        }
-
-        return "Encoders:\n V..... = Video\n A..... = Audio\n S..... = Subtitle\n ------\n".implode("\n", $rows)."\n";
-    }
-
-    /**
-     * Get the names the fake lists in the given capability category: its defaults and those the test added.
-     *
-     * @param  list<string>  $defaults
-     * @return list<string>
-     */
-    protected function listed(string $category, array $defaults): array
-    {
-        return array_values(array_unique([...$defaults, ...$this->fake->addedCapabilities($category)]));
-    }
-
-    /**
-     * Get a capability listing with the given header and one row in the given format per name.
-     *
-     * @param  list<string>  $names
-     */
-    protected function table(string $header, string $format, array $names): string
-    {
-        $rows = array_map(fn (string $name): string => sprintf($format, $name), $names);
-
-        return "{$header}\n ------\n".implode("\n", $rows)."\n";
-    }
-
-    /**
-     * Answer an FFprobe command with the metadata of its input.
-     *
-     * @return array{exitCode: int, output: string, diagnostics: string, progress: list<float>}
-     */
-    protected function probe(): array
-    {
-        $options = $this->probeOptions();
-        $media = $this->media((string) $this->command[array_key_last($this->command)], $options);
-
-        if ($media->failure !== null && $media->failure['phase'] === Progress::PROBING) {
-            return $this->fail($media);
-        }
-
-        $metadata = $this->selectStreams($media->metadata, FakeCommand::value($options, 'select_streams'));
-        $entries = FakeCommand::value($options, 'show_entries');
-
-        if (FakeCommand::value($options, 'read_intervals') !== null) {
-            $metadata = $this->query($metadata, $options);
-        }
-
-        if ($entries !== null) {
-            $metadata = $this->entries($metadata, $entries, array_column($options, 0));
-        }
-
-        return $this->result(0, json_encode($metadata, JSON_THROW_ON_ERROR));
-    }
-
-    /**
-     * Get the options of the FFprobe command, which precede its input.
-     *
-     * @return list<array{0: string, 1: string|null}>
-     */
-    protected function probeOptions(): array
-    {
-        $options = [];
-
-        for ($index = 1; $index < count($this->command) - 1; $index++) {
-            $name = ltrim($this->command[$index], '-');
-
-            $options[] = in_array($name, self::PROBE_FLAGS, true)
-                ? [$name, null]
-                : [$name, $this->command[++$index] ?? null];
-        }
-
-        return $options;
-    }
-
-    /**
-     * Keep only the streams of the metadata that match the given stream specifier, if any.
-     */
-    protected function selectStreams(array $metadata, ?string $specifier): array
-    {
-        if ($specifier === null) {
-            return $metadata;
-        }
-
-        $selected = array_column(FakeFilters::select($this->simulate($metadata), $specifier), 'index');
-
-        $metadata['streams'] = collect($metadata['streams'])
-            ->filter(fn (array $stream): bool => in_array($stream['index'], $selected, true))
-            ->values()
-            ->all();
-
-        return $metadata;
-    }
-
-    /**
-     * Answer a probe query with the streams and the packets or frames within its read interval.
-     */
-    protected function query(array $metadata, array $options): array
-    {
-        $flags = array_column($options, 0);
-        [$start, $end] = explode('%+', (string) FakeCommand::value($options, 'read_intervals')) + [1 => ''];
-        $limit = str_starts_with($end, '#') ? (int) substr($end, 1) : null;
-        $until = $limit === null ? (float) $start + (float) $end : INF;
-        $keyframes = FakeCommand::value($options, 'skip_frame') === 'nokey';
-        $data = ['streams' => []];
-        $rows = ['packets' => [], 'frames' => []];
-
-        foreach ($this->simulate($metadata) as $position => $stream) {
-            $times = $this->packetTimes($stream, (float) $start, $until, $limit);
-            $row = $metadata['streams'][$position];
-
-            // Skipping every frame but the keyframes only changes what FFprobe decodes, so
-            // the frames and their count shrink while the demuxed packets stay the same.
-            $frames = $this->packets($stream, $times, $keyframes);
-
-            if (in_array('count_frames', $flags, true)) {
-                $row['nb_read_frames'] = (string) count($frames);
-            }
-
-            if (in_array('count_packets', $flags, true)) {
-                $row['nb_read_packets'] = (string) count($times);
-            }
-
-            $data['streams'][] = $row;
-
-            array_push($rows['packets'], ...$this->packets($stream, $times, false));
-            array_push($rows['frames'], ...$frames);
-        }
-
-        foreach (['show_packets' => 'packets', 'show_frames' => 'frames'] as $flag => $section) {
-            if (in_array($flag, $flags, true)) {
-                $data[$section] = $rows[$section];
-            }
-        }
-
-        foreach (['show_format' => 'format', 'show_chapters' => 'chapters'] as $flag => $section) {
-            if (in_array($flag, $flags, true)) {
-                $data[$section] = $metadata[$section] ?? [];
-            }
-        }
-
-        return $data;
-    }
-
-    /**
-     * Keep only the fields that the -show_entries option selects from each section, as FFprobe does.
-     *
-     * @param  list<string>  $flags  The names of the options of the command.
-     */
-    protected function entries(array $metadata, string $entries, array $flags): array
-    {
-        $fields = [];
-
-        foreach (explode(':', $entries) as $entry) {
-            [$section, $names] = explode('=', $entry, 2) + [1 => null];
-
-            $fields[$section] = $names === null ? null : explode(',', $names);
-        }
-
-        foreach (self::SECTIONS as $key => $section) {
-            $shown = in_array("show_{$key}", $flags, true);
-
-            foreach ($metadata[$key] ?? [] as $index => $row) {
-                $metadata[$key][$index] = $this->project($row, $section, $fields, $shown);
-            }
-        }
-
-        if (isset($metadata['format'])) {
-            $shown = in_array('show_format', $flags, true);
-
-            $metadata['format'] = $this->project($metadata['format'], 'format', $fields, $shown);
-        }
-
-        return $metadata;
-    }
-
-    /**
-     * Keep only the selected fields of one row of a section, and of its tags and dispositions.
-     *
-     * A section the command also shows in full keeps its tags and dispositions unless the entries select them.
-     *
-     * @param  array<string, list<string>|null>  $fields
-     */
-    protected function project(array $row, string $section, array $fields, bool $shown): array
-    {
-        $selected = $fields[$section] ?? null;
-
-        if ($selected !== null) {
-            $row = Arr::only($row, $shown ? [...$selected, 'tags', 'disposition'] : $selected);
-        }
-
-        foreach (['tags', 'disposition'] as $part) {
-            $names = $fields["{$section}_{$part}"] ?? null;
-
-            if ($names !== null && isset($row[$part])) {
-                $row[$part] = Arr::only($row[$part], $names);
-            }
-        }
-
-        return $row;
-    }
-
-    /**
-     * Get the start time of every packet of the stream within the read interval.
-     *
-     * @param  array<string, mixed>  $stream
-     * @return list<float>
-     */
-    protected function packetTimes(array $stream, float $start, float $until, ?int $limit): array
-    {
-        $end = min($until, $stream['duration'] ?? 10);
-        $times = [];
-
-        for ($time = $start; $time < $end - 1e-9; $time += $this->packetDuration($stream)) {
-            if ($limit !== null && count($times) >= $limit) {
-                break;
-            }
-
-            $times[] = $time;
-        }
-
-        return $times;
-    }
-
-    /**
-     * Get the duration of one packet of the stream: one frame of video, or 1024 samples of audio.
-     *
-     * @param  array<string, mixed>  $stream
-     */
-    protected function packetDuration(array $stream): float
-    {
-        if ($stream['type'] === 'audio') {
-            return 1024 / ($stream['sampleRate'] ?: 48000);
-        }
-
-        return 1 / ($stream['frameRate'] ?: 25);
-    }
-
-    /**
-     * Get the packet rows of the stream at the given times, with a video keyframe every two seconds.
-     *
-     * @param  array<string, mixed>  $stream
-     * @param  list<float>  $times
-     * @return list<array<string, mixed>>
-     */
-    protected function packets(array $stream, array $times, bool $keyframes): array
-    {
-        $interval = max(1, (int) round(2 / $this->packetDuration($stream)));
-        $packets = [];
-
-        foreach ($times as $index => $time) {
-            $key = $stream['type'] !== 'video' || $index % $interval === 0;
-
-            if ($keyframes && ! $key) {
-                continue;
-            }
-
-            $packets[] = [
-                'stream_index' => $stream['index'],
-                'pts_time' => sprintf('%.6F', $time),
-                'duration_time' => sprintf('%.6F', $this->packetDuration($stream)),
-                'key_frame' => (int) $key,
-                'flags' => $key ? 'K__' : '___',
-            ];
-        }
-
-        return $packets;
-    }
-
-    /**
      * Answer an FFmpeg command by writing the outputs it would write.
      *
      * @return array{exitCode: int, output: string, diagnostics: string, progress: list<float>}
@@ -553,7 +152,9 @@ class FakeProcess
      */
     protected function writeOutputs(FakeCommand $command, array $inputs, array $tags, FakeOutput $output): array
     {
-        $decoded = array_map(fn (array $streams): array => array_map($this->decoded(...), $streams), $inputs);
+        $decoded = collect($inputs)
+            ->map(fn (array $streams): array => array_map($this->decoded(...), $streams))
+            ->all();
         $labels = FakeFilters::graph(FakeCommand::value($command->global, 'filter_complex', 'lavfi'), $decoded);
 
         foreach ($command->outputs as $number => $destination) {
@@ -644,10 +245,11 @@ class FakeProcess
     {
         $files = glob(preg_replace('/%0?\d*d/', '*', $pattern)) ?: [];
         $size = $files === [] ? false : @getimagesize($files[0]);
+        $jpeg = ($size[2] ?? null) === IMAGETYPE_JPEG;
         $duration = max(1, count($files)) / $frameRate;
 
         return new FakeMedia(FakeMedia::document([FakeMedia::stream('video', [
-            'codec_name' => ($size[2] ?? IMAGETYPE_PNG) === IMAGETYPE_JPEG ? 'mjpeg' : 'png',
+            'codec_name' => $jpeg ? 'mjpeg' : 'png',
             'width' => $size[0] ?? 1920,
             'height' => $size[1] ?? 1080,
             'avg_frame_rate' => FakeMedia::rate($frameRate),
@@ -706,8 +308,7 @@ class FakeProcess
                 'codec' => $stream['codec_name'] ?? null,
                 'width' => isset($stream['width']) ? (int) $stream['width'] : null,
                 'height' => isset($stream['height']) ? (int) $stream['height'] : null,
-                'frameRate' => FakeFilters::number($stream['avg_frame_rate'] ?? null)
-                    ?: FakeFilters::number($stream['r_frame_rate'] ?? null),
+                'frameRate' => $this->frameRate($stream),
                 'sampleRate' => isset($stream['sample_rate']) ? (int) $stream['sample_rate'] : null,
                 'channels' => isset($stream['channels']) ? (int) $stream['channels'] : null,
                 'duration' => $duration === null ? null : (float) $duration,
@@ -720,6 +321,20 @@ class FakeProcess
         }
 
         return $streams;
+    }
+
+    /**
+     * Get the frames per second of an FFprobe stream: its average rate, or its base rate when it has none.
+     */
+    protected function frameRate(array $stream): ?float
+    {
+        $average = FakeFilters::number($stream['avg_frame_rate'] ?? null);
+
+        if ($average !== null && $average > 0) {
+            return $average;
+        }
+
+        return FakeFilters::number($stream['r_frame_rate'] ?? null);
     }
 
     /**
@@ -934,12 +549,13 @@ class FakeProcess
             return [end($labels)];
         }
 
-        $streams = collect($inputs)->flatten(1)->all();
+        $streams = collect($inputs)->flatten(1);
 
-        return array_values(array_filter([
-            array_find($streams, fn (array $stream): bool => $stream['type'] === 'video'),
-            array_find($streams, fn (array $stream): bool => $stream['type'] === 'audio'),
-        ]));
+        return collect(['video', 'audio'])
+            ->map(fn (string $type): ?array => $streams->firstWhere('type', $type))
+            ->filter()
+            ->values()
+            ->all();
     }
 
     /**
@@ -1054,12 +670,12 @@ class FakeProcess
             $streams = array_map(fn (array $stream): array => $this->limitFrames($stream, (int) $frames), $streams);
         }
 
-        $finite = array_filter(array_column($streams, 'duration'), is_finite(...));
+        $finite = collect($streams)->pluck('duration')->filter(fn (float $duration): bool => is_finite($duration));
 
         $duration = match (true) {
-            $finite === [] => 10.0,
-            FakeCommand::value($options, 'shortest') !== null => min($finite),
-            default => max($finite),
+            $finite->isEmpty() => 10.0,
+            FakeCommand::value($options, 'shortest') !== null => $finite->min(),
+            default => $finite->max(),
         };
 
         // An endless stream runs as long as the output, and -shortest also ends every finite
@@ -1087,78 +703,13 @@ class FakeProcess
     }
 
     /**
-     * Get the diagnostics FFmpeg writes when it refuses to write an output with the given streams, if it does.
+     * Get a diagnostic line the way the given FFmpeg component writes it, such as an encoder or a filter.
      *
-     * @param  list<array<string, mixed>>  $streams
-     * @param  array{path: string, options: list<array{0: string, 1: string|null}>}  $destination
+     * @internal
      */
-    protected function rejection(array $streams, array $destination, int $number): ?string
+    public static function diagnostic(string $component, string $message): string
     {
-        $failed = array_find($streams, fn (array $stream): bool => isset($stream['error']));
-
-        if ($failed !== null) {
-            return $failed['error'];
-        }
-
-        return $this->unsupportedCodec($streams, $destination, $number) ?? $this->oddDimensions($streams);
-    }
-
-    /**
-     * Get the diagnostics of a muxer that does not accept the codec of one of the streams, if any.
-     *
-     * @param  list<array<string, mixed>>  $streams
-     * @param  array{path: string, options: list<array{0: string, 1: string|null}>}  $destination
-     */
-    protected function unsupportedCodec(array $streams, array $destination, int $number): ?string
-    {
-        $muxer = FakeCommand::value($destination['options'], 'f')
-            ?? strtolower(pathinfo($destination['path'], PATHINFO_EXTENSION));
-
-        $codecs = self::MUXER_CODECS[$muxer] ?? [];
-
-        $unsupported = array_any($streams, fn (array $stream): bool => isset($codecs[$stream['type']])
-            && ! in_array($stream['codec'], $codecs[$stream['type']], true));
-
-        if (! $unsupported) {
-            return null;
-        }
-
-        return "[{$muxer} @ 0x5f3a2c0] ".self::MUXER_ERRORS[$muxer]."\n"
-            ."[out#{$number}/{$muxer} @ 0x5f3a2c0] Could not write header (incorrect codec parameters ?): "
-            ."Invalid argument\n";
-    }
-
-    /**
-     * Get the diagnostics of an encoder that refuses odd dimensions for subsampled video, if any stream has them.
-     *
-     * @param  list<array<string, mixed>>  $streams
-     */
-    protected function oddDimensions(array $streams): ?string
-    {
-        foreach ($streams as $stream) {
-            $encoder = $stream['encoder'] ?? self::DEFAULT_ENCODERS[$stream['codec']] ?? null;
-
-            if (! in_array($encoder, ['libx264', 'libx265'], true)) {
-                continue;
-            }
-
-            // A 4:2:0 pixel format halves both dimensions of the chroma planes and a 4:2:2
-            // format only halves the width, while 4:4:4 keeps full chroma at any size.
-            $format = (string) ($stream['pixelFormat'] ?? 'yuv420p');
-            $halvesWidth = ! str_contains($format, '444');
-            $halvesHeight = $halvesWidth && ! str_contains($format, '422');
-            $oddWidth = $halvesWidth && $stream['width'] % 2 !== 0;
-            $oddHeight = $halvesHeight && $stream['height'] % 2 !== 0;
-
-            if ($oddWidth || $oddHeight) {
-                $dimension = $oddWidth ? 'width' : 'height';
-                $size = "{$stream['width']}x{$stream['height']}";
-
-                return "[{$encoder} @ 0x5f3a2c0] {$dimension} not divisible by 2 ({$size})\n";
-            }
-        }
-
-        return null;
+        return "[{$component} @ 0x5f3a2c0] {$message}\n";
     }
 
     /**

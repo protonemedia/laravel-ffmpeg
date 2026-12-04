@@ -740,9 +740,12 @@ class FakeTest extends TestCase
         $this->assertNull($upright->video()->get('side_data_list'));
         $this->assertSame([1920, 1080], [$copy->video()->width(), $copy->video()->height()]);
         $this->assertSame(90, $copy->video()->get('side_data_list.0.rotation'));
-        $this->assertSame(['Holiday', 'Holiday', null], [$upright->tag('title'), $copy->tag('title'), $clean->tag('title')]);
+        $this->assertSame('Holiday', $upright->tag('title'));
+        $this->assertSame('Holiday', $copy->tag('title'));
+        $this->assertNull($clean->tag('title'));
         $this->assertSame('Pascal', $clean->tag('artist'));
-        $this->assertSame([1, 'Commentary'], [$copy->audio()->get('disposition.comment'), $copy->audio()->get('tags.title')]);
+        $this->assertSame(1, $copy->audio()->get('disposition.comment'));
+        $this->assertSame('Commentary', $copy->audio()->get('tags.title'));
         $this->assertNull($clean->audio()->get('tags.title'));
     }
 
