@@ -2,7 +2,7 @@
 
 All Notable changes to `pbmedia/laravel-ffmpeg` will be documented in this file
 
-## [Unreleased](https://github.com/protonemedia/laravel-ffmpeg/compare/9.0.7...main)
+## 9.1.0 - 2026-12-04
 
 * Add `FFMpeg::fake()`, which answers FFmpeg and FFprobe without the binaries, describes inputs with `FFMpeg::video()`, `audio()`, `image()`, `metadata()`, and `failure()`, and writes placeholder outputs for every builder
 * Add the `assertSaved`, `assertSavedTimes`, `assertNotSaved`, and `assertNothingSaved` assertions, their `Queued` counterparts, and the `saved` and `queued` methods, which return `RecordedExport` instances
