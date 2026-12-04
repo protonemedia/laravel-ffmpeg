@@ -236,8 +236,27 @@ class FakeMedia
         );
 
         return UploadedFile::fake()
-            ->createWithContent($name, static::contents($this->metadata, $this->failure))
+            ->createWithContent($name, $this->uploadContents())
             ->mimeType($mimeType ?? MimeType::from($name));
+    }
+
+    /**
+     * Get the contents of an upload of this media.
+     *
+     * A still image uploads as a real PNG or JPEG of its size, so Laravel's image and dimensions
+     * rules can validate it, while any other media uploads as a placeholder with its metadata.
+     */
+    protected function uploadContents(): string
+    {
+        $format = $this->metadata['format']['format_name'] ?? null;
+
+        if ($this->failure !== null || ! in_array($format, ['png_pipe', 'jpeg_pipe'], true)) {
+            return static::contents($this->metadata, $this->failure);
+        }
+
+        ['width' => $width, 'height' => $height] = $this->metadata['streams'][0];
+
+        return $format === 'png_pipe' ? FakeImage::png($width, $height) : FakeImage::jpeg($width, $height);
     }
 
     /**

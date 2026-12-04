@@ -381,7 +381,10 @@ class FakeTest extends TestCase
     {
         FFMpeg::fake();
 
-        $playback = $this->hls()->save('videos/1/master.m3u8')->playback()->toArray();
+        $result = $this->hls()->save('videos/1/master.m3u8');
+        $playback = FFMpeg::saved('videos/1/master.m3u8')->sole()->result->playback()->toArray();
+
+        $this->assertSame($result->playback()->toArray(), $playback);
 
         Hls::define('video', resolve: fn () => HlsPresentation::fromArray($playback), authorize: fn () => true);
         Hls::routes('/videos/{video}/hls', name: 'videos.hls', playback: 'video');
@@ -406,6 +409,8 @@ class FakeTest extends TestCase
         $this->assertSame(-16.0, $loudness->normalization->outputIntegrated);
         $this->assertSame(2.5, $peaks->peaks->duration());
         $this->assertSame(48000, FFMpeg::open('loud.m4a')->probe()->audio()->sampleRate());
+        $this->assertSame($loudness, FFMpeg::saved('loud.m4a')->sole()->result);
+        $this->assertSame($peaks, FFMpeg::saved('peaks.json')->sole()->result);
     }
 
     public function test_progress_is_reported_at_the_start_middle_and_end_of_encoding(): void
@@ -498,8 +503,13 @@ class FakeTest extends TestCase
         FFMpeg::fake();
 
         $this->hls()->queued()->save('videos/1/master.m3u8');
+        $this->hls()
+            ->queued(queue: 'media')
+            ->configureJob(fn ($job) => $job->onQueue('priority'))
+            ->save('videos/2/master.m3u8');
 
         FFMpeg::assertQueued('videos/1/master.m3u8');
+        FFMpeg::assertQueued(['path' => 'videos/2/master.m3u8', 'queue' => 'priority']);
         FFMpeg::assertNothingSaved();
         Storage::assertMissing('videos/1/master.m3u8');
     }
@@ -617,6 +627,10 @@ class FakeTest extends TestCase
         $this->assertSame('video/ogg', FFMpeg::video()->upload('intro.ogg')->getMimeType());
         $this->assertSame('audio/ogg', FFMpeg::audio()->upload('episode.ogg')->getMimeType());
         $this->assertSame('image/png', FFMpeg::image()->upload('logo.png')->getMimeType());
+        $this->assertTrue(validator(
+            ['logo' => FFMpeg::image(width: 640, height: 360)->upload('logo.png')],
+            ['logo' => 'image|dimensions:width=640,height=360'],
+        )->passes());
         $this->assertSame(3600.0, FFMpeg::open($upload)->probe()->duration());
         $this->assertSame(1, FFMpeg::open($stored)->probe()->audio()->channels());
         $this->assertFalse(FFMpeg::open(FFMpeg::failure()->upload('broken.mov')->store('videos'))->isValid());
@@ -694,6 +708,110 @@ class FakeTest extends TestCase
         $this->assertSame(1, $dub->get('disposition')['dub']);
         $this->assertCount(1, $probe->coverArt());
         $this->assertCount(1, $probe->videoStreams());
+    }
+
+    public function test_outputs_inherit_the_tags_dispositions_and_rotation_of_their_inputs(): void
+    {
+        Storage::put('uploads/phone.mp4', 'video');
+
+        FFMpeg::fake([
+            'uploads/phone.mp4' => FFMpeg::metadata([
+                'format' => ['duration' => '10.000000', 'tags' => ['title' => 'Holiday']],
+                'streams' => [
+                    ['index' => 0, 'codec_type' => 'video', 'codec_name' => 'h264', 'width' => 1920, 'height' => 1080,
+                        'side_data_list' => [['side_data_type' => 'Display Matrix', 'rotation' => 90]]],
+                    ['index' => 1, 'codec_type' => 'audio', 'codec_name' => 'aac',
+                        'disposition' => ['default' => 1, 'comment' => 1], 'tags' => ['title' => 'Commentary']],
+                ],
+            ]),
+        ]);
+
+        $phone = FFMpeg::open('uploads/phone.mp4');
+
+        $phone->export()->resize(width: 540)->save('videos/upright.mp4');
+        $phone->export()->video('copy')->audio('copy')->save('videos/copy.mkv');
+        $phone->export()->withoutMetadata()->metadata('artist', 'Pascal')->save('videos/clean.mp4');
+
+        $upright = FFMpeg::open('videos/upright.mp4')->probe();
+        $copy = FFMpeg::open('videos/copy.mkv')->probe();
+        $clean = FFMpeg::open('videos/clean.mp4')->probe();
+
+        $this->assertSame([540, 960], [$upright->video()->width(), $upright->video()->height()]);
+        $this->assertNull($upright->video()->get('side_data_list'));
+        $this->assertSame([1920, 1080], [$copy->video()->width(), $copy->video()->height()]);
+        $this->assertSame(90, $copy->video()->get('side_data_list.0.rotation'));
+        $this->assertSame(['Holiday', 'Holiday', null], [$upright->tag('title'), $copy->tag('title'), $clean->tag('title')]);
+        $this->assertSame('Pascal', $clean->tag('artist'));
+        $this->assertSame([1, 'Commentary'], [$copy->audio()->get('disposition.comment'), $copy->audio()->get('tags.title')]);
+        $this->assertNull($clean->audio()->get('tags.title'));
+    }
+
+    public function test_exports_ffmpeg_refuses_fail_while_valid_ones_save(): void
+    {
+        FFMpeg::fake([
+            'uploads/intro.mp4' => FFMpeg::video(duration: 5, width: 320, height: 180),
+            'uploads/odd.mp4' => FFMpeg::video(width: 319, height: 180),
+        ]);
+
+        Storage::put('uploads/odd.mp4', 'video');
+
+        $intro = FFMpeg::open('uploads/intro.mp4');
+        $failures = [
+            fn () => $intro->export()->crop(640, 360)->save('videos/crop.mp4'),
+            fn () => $intro->export()->video('copy')->audio('copy')->save('videos/copy.webm'),
+            fn () => $intro->export()->audio('aac')->save('videos/audio.mp3'),
+        ];
+
+        foreach ($failures as $failure) {
+            $this->assertThrows($failure, fn (MediaException $exception) => $exception->category === 'exit');
+        }
+
+        $intro->export()->crop(160, 90)->save('videos/crop.mp4');
+        $intro->export()->video('libvpx-vp9')->save('videos/intro.webm');
+        FFMpeg::open('uploads/odd.mp4')->export()->video('libx264')->videoOptions(['-pix_fmt', 'yuv444p'])
+            ->save('videos/odd.mp4');
+
+        $this->assertSame(160, FFMpeg::open('videos/crop.mp4')->probe()->video()->width());
+        FFMpeg::assertSavedTimes('videos/*', 3);
+    }
+
+    public function test_shortest_ends_every_stream_with_the_shortest_one(): void
+    {
+        Storage::put('music/voice.m4a', 'audio');
+
+        FFMpeg::fake([
+            'uploads/intro.mp4' => FFMpeg::video(duration: 5, audio: false),
+            'music/voice.m4a' => FFMpeg::audio(duration: 3),
+        ]);
+
+        $export = FFMpeg::open('uploads/intro.mp4')->export();
+
+        $export->addInput(FFMpeg::open('music/voice.m4a'));
+        $export->mapVideo()->mapAudio(input: 1)->withoutMetadata(chapters: true)
+            ->outputOptions(['-shortest'])->save('videos/voiced.mp4');
+
+        $probe = FFMpeg::open('videos/voiced.mp4')->probe();
+
+        $this->assertSame(3.0, $probe->duration());
+        $this->assertSame('3.000000', $probe->video()->get('duration'));
+    }
+
+    public function test_probe_queries_answer_with_the_selected_entries_and_decoded_keyframes(): void
+    {
+        FFMpeg::fake(['uploads/intro.mp4' => FFMpeg::video(duration: 4.2, frameRate: 30)]);
+
+        $keyframes = FFMpeg::open('uploads/intro.mp4')->probeQuery()->selectStreams('v:0')
+            ->keyframes()->countFrames()->countPackets()->get()->toArray();
+
+        $stream = FFMpeg::open('uploads/intro.mp4')->probeQuery()->selectStreams('v:0')->readPackets(3)
+            ->entries(['stream' => ['index'], 'format' => ['duration']])->get()->toArray();
+
+        $this->assertCount(3, $keyframes['frames']);
+        $this->assertSame(['3', '126'], [
+            $keyframes['streams'][0]['nb_read_frames'], $keyframes['streams'][0]['nb_read_packets'],
+        ]);
+        $this->assertSame(['index', 'disposition', 'tags'], array_keys($stream['streams'][0]));
+        $this->assertSame('4.200000', $stream['format']['duration']);
     }
 
     public function test_capabilities_list_what_the_test_adds(): void

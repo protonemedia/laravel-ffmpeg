@@ -335,6 +335,22 @@ class FFMpegFake implements Fake
     }
 
     /**
+     * Replace the recorded result of an export with the result its builder returns to the application.
+     *
+     * Builders such as HLS exports and waveform peaks wrap the result of their export in their own.
+     *
+     * @internal
+     */
+    public function recordResult(Result $export, Result $result): void
+    {
+        foreach ($this->saved as $index => $record) {
+            if ($record->result === $export) {
+                $this->saved[$index] = $record->withResult($result);
+            }
+        }
+    }
+
+    /**
      * Record an export the application queued.
      *
      * @internal

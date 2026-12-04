@@ -44,11 +44,12 @@ class FakeOutput
     public function __construct(protected readonly string $directory, protected readonly ?array $failure = null) {}
 
     /**
-     * Write an output with the given streams in the format its options and extension name.
+     * Write an output with the given streams and container tags in the format its options and extension name.
      *
      * @param  list<array<string, mixed>>  $streams
+     * @param  array<string, string>  $tags
      */
-    public function write(string $path, array $options, array $streams): void
+    public function write(string $path, array $options, array $streams, array $tags = []): void
     {
         $this->duration = max($this->duration, max(array_column($streams, 'duration')));
 
@@ -69,7 +70,7 @@ class FakeOutput
             'webvtt' => $this->writeSubtitles(...),
             'image2', 'image2pipe' => $this->writeImages(...),
             's16le' => $this->writePcm(...),
-            default => $this->writeMedia(...),
+            default => fn () => $this->writeMedia($path, $options, $streams, $tags),
         };
 
         $write($path, $options, $streams);
@@ -156,16 +157,20 @@ class FakeOutput
     }
 
     /**
-     * Write a placeholder media file that carries the metadata of the given streams.
+     * Write a placeholder media file that carries the metadata of the given streams and container tags.
      *
      * @param  list<array<string, mixed>>  $streams
+     * @param  array<string, string>  $tags
      */
-    protected function writeMedia(string $path, array $options, array $streams): void
+    protected function writeMedia(string $path, array $options, array $streams, array $tags): void
     {
         $start = (float) (FakeCommand::value($options, 'output_ts_offset') ?? 0);
         $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        $metadata = $this->metadata($streams, $extension, $start);
 
-        FakeMedia::write($path, $this->metadata($streams, $extension, $start), $this->failure);
+        $metadata['format']['tags'] = $tags;
+
+        FakeMedia::write($path, $metadata, $this->failure);
     }
 
     /**
@@ -179,17 +184,33 @@ class FakeOutput
             'codec_name' => $stream['codec'],
             'width' => $stream['width'],
             'height' => $stream['height'],
+            'pix_fmt' => $stream['type'] === 'video' ? $stream['pixelFormat'] : null,
             'avg_frame_rate' => $stream['frameRate'] ? FakeMedia::rate($stream['frameRate']) : null,
             'sample_rate' => $stream['sampleRate'],
             'channels' => $stream['channels'],
             'bit_rate' => $stream['bitrate'] === null ? null : (string) $stream['bitrate'],
             'duration' => $stream['duration'],
             'start_time' => $start,
-            'disposition' => $stream['disposition'] ?? ['attached_pic' => $stream['attachedPic'] ? 1 : 0],
-            'tags' => ['language' => $stream['language']],
+            'side_data_list' => $this->sideData($stream),
+            'disposition' => $stream['disposition'],
+            'tags' => $stream['tags'],
         ], fn (mixed $value): bool => $value !== null)), $streams);
 
         return FakeMedia::document($probed, max(array_column($streams, 'duration')), $extension, $start);
+    }
+
+    /**
+     * Get the side data of a stream, which is the display matrix of a stream copied with its rotation.
+     *
+     * @param  array<string, mixed>  $stream
+     */
+    protected function sideData(array $stream): ?array
+    {
+        if ($stream['rotation'] === null) {
+            return null;
+        }
+
+        return [['side_data_type' => 'Display Matrix', 'rotation' => $stream['rotation']]];
     }
 
     /**

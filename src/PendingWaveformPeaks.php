@@ -12,6 +12,7 @@ use ProtoneMedia\LaravelFFMpeg\Pipeline\Exportable;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\MeasuresDuration;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\PackagesArtifacts;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\ShapesCommand;
+use ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake;
 
 /**
  * The audio peaks of a waveform as data, separate from the waveform image operation.
@@ -158,7 +159,12 @@ class PendingWaveformPeaks implements Exportable, MeasuresDuration, PackagesArti
      */
     public function save(?string $path = null): WaveformPeaksResult
     {
-        return new WaveformPeaksResult($this->export->save($path), $this->peaks);
+        $export = $this->export->save($path);
+        $result = new WaveformPeaksResult($export, $this->peaks);
+
+        FFMpegFake::active()?->recordResult($export, $result);
+
+        return $result;
     }
 
     /**

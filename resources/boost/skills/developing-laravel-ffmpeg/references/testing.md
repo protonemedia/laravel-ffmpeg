@@ -56,7 +56,10 @@ class EncodeVideoTest extends TestCase
 - Without `preventStrayMedia()`, an input that nothing describes probes as a ten-second 1920x1080 H.264 video with stereo AAC audio. A `.png` or `.jpg` input probes as an image, and an audio or subtitle extension as that kind of file. Files the fake exported and real PNG and JPEG images always describe themselves.
 - Inputs must exist on their disk. Store the file first, as an upload does.
 - `still()` and watermark image edits read the image bytes, so give them `UploadedFile::fake()->image('logo.png', 400, 120)`.
-- Odd dimensions for `libx264` fail like they do with real FFmpeg.
+- Exports FFmpeg refuses fail like they do with real FFmpeg: odd dimensions for `libx264` with a 4:2:0 pixel format, a crop larger than its input or a pad smaller than it, and codecs WebM or MP3 don't accept, such as `video('copy')` of H.264 into a `.webm` file.
+- Outputs inherit the input's container tags, stream tags, and dispositions unless `withoutMetadata()` drops them. A video with a display rotation, such as a portrait phone video, is turned upright before its filters, and a copied stream keeps its rotation.
+- An `FFMpeg::image()->upload()` is a real PNG or JPEG at its size, so it passes the `image` and `dimensions` validation rules.
+- The fake can't know where copied video has its keyframes, so a copied HLS stream gets one segment per segment duration. Check segment counts of copied streams against a real build.
 - The fake build lists no hardware encoders or acceleration methods. For code that branches on `FFMpeg::capabilities()`, list them with `FFMpeg::fake()->withCapabilities(['encoders' => ['h264_nvenc'], 'hardware_accelerators' => ['cuda']])`. The other categories are `muxers`, `filters`, `bitstream_filters`, `input_protocols`, and `output_protocols`.
 - A `liveHls()` session runs through the fake: it publishes one segment per segment duration of the source, completes, and is recorded as saved with its playlist path and `LiveHlsResult`. A source described with `FFMpeg::failure()` exhausts its retries at once and throws a `MediaException` with the `source` category.
 
@@ -114,7 +117,7 @@ class QueueVideoTest extends TestCase
 }
 ```
 
-A job built with `queued()->job()` for `Bus::chain()` is recorded as queued once it's built, and as saved once it runs. A parallel HLS export needs the `job_batches` table.
+A job built with `queued()->job()` for `Bus::chain()` is recorded as queued once it's built, and as saved once it runs. A parallel HLS export needs the `job_batches` table. The recorded `connection` and `queue` are the job's after any `configureJob()` callback.
 
 ## Simulating Failures
 
@@ -138,6 +141,8 @@ FFMpeg::fake()->failSaving('videos/*/hls/*', category: 'signal', diagnostics: 'K
 ```
 
 Pass `times: 1` to fail only the first attempt, such as to test a job that calls `$this->release()` on a transient failure. Call the job's `handle` method twice with `withFakeQueueInteractions()`, then assert `assertReleased` on the first instance and `assertSaved` after the second.
+
+`failSaving()` fails an encoding, so it doesn't affect `mergeHls()`, which encodes nothing, or a `liveHls()` session. Describe a live session's camera with `FFMpeg::failure()` instead.
 
 ## Inspecting Commands
 

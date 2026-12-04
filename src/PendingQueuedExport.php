@@ -98,11 +98,13 @@ class PendingQueuedExport
     {
         $job = $this->build($path);
 
+        // The job callback may move the job to another connection or queue, so we will
+        // record where the configured job is actually dispatched to.
         FFMpegFake::active()?->recordQueued($this->plan->restore(), $path, [
             'id' => $this->id,
-            'connection' => $this->connection,
-            'queue' => $this->queue,
-            'delay' => $this->delay,
+            'connection' => $job->connection,
+            'queue' => $job->queue,
+            'delay' => $job->delay,
             'parallel' => $this->parallel,
         ]);
 

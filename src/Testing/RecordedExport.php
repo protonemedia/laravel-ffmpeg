@@ -36,6 +36,29 @@ class RecordedExport
     ) {}
 
     /**
+     * Get a copy of the record with the given result.
+     *
+     * @internal
+     */
+    public function withResult(mixed $result): self
+    {
+        return new self(
+            builder: $this->builder,
+            disk: $this->disk,
+            path: $this->path,
+            paths: $this->paths,
+            inputs: $this->inputs,
+            command: $this->command,
+            queued: $this->queued,
+            connection: $this->connection,
+            queue: $this->queue,
+            parallel: $this->parallel,
+            result: $result,
+            variants: $this->variants,
+        );
+    }
+
+    /**
      * Determine if the builder is an instance of the given class.
      */
     public function is(string $class): bool

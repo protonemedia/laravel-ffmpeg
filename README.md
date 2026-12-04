@@ -1869,7 +1869,7 @@ $this->post('/podcasts', [
 ]);
 ```
 
-The upload is an `Illuminate\Http\Testing\File` that reports the MIME type matching its streams, such as `video/mp4` for a video named `intro.mp4`. Its content is only a few hundred bytes, so you may call its `size` method to pass a `min` validation rule.
+The upload is an `Illuminate\Http\Testing\File` that reports the MIME type matching its streams, such as `video/mp4` for a video named `intro.mp4`. Its content is only a few hundred bytes, so you may call its `size` method to pass a `min` validation rule. An `FFMpeg::image` upload is a real PNG or JPEG at its size, so it also passes Laravel's `image` and `dimensions` rules.
 
 <a name="preventing-stray-media"></a>
 #### Preventing Stray Media
@@ -1898,9 +1898,9 @@ Fake uploads, the files your exports wrote, and real PNG and JPEG images still d
 <a name="fake-outputs"></a>
 #### Fake Outputs
 
-Exports publish their files to the same disks and paths as a real export, so `Storage::assertExists` and the result's `files` method work as usual. Media files are placeholders that carry the metadata of the encoded streams, so opening an export again probes its clipped duration, new size, codecs, language tags, and dispositions. Frames, storyboards, and waveform images are real PNG or JPEG images at the output size. HLS and DASH playlists list one segment per segment duration, so the [playback routes](#registering-playback-routes) serve them in feature tests.
+Exports publish their files to the same disks and paths as a real export, so `Storage::assertExists` and the result's `files` method work as usual. Media files are placeholders that carry the metadata of the encoded streams, so opening an export again probes its clipped duration, new size, codecs, metadata tags, and dispositions. Like FFmpeg, the fake turns a rotated phone video upright before its filters run, and a copied stream keeps its rotation. Frames, storyboards, and waveform images are real PNG or JPEG images at the output size. HLS and DASH playlists list one segment per segment duration, so the [playback routes](#registering-playback-routes) serve them in feature tests. Real FFmpeg can only cut copied video at its keyframes, so check the segments of a copied HLS stream against a real build.
 
-The fake also rejects what the encoder would, such as odd dimensions for `libx264`. Progress callbacks receive 0, 50, and 100 percent of each encoding. Analysis reports fixed values: `volumedetect` reports a mean volume of -20 dB, and loudness normalization measures an input of -20 LUFS and reaches the requested target.
+The fake also rejects what FFmpeg would, such as odd dimensions for `libx264` with a 4:2:0 pixel format, a crop larger than its input, and an H.264 stream in a WebM file. Progress callbacks receive 0, 50, and 100 percent of each encoding. Analysis reports fixed values: `volumedetect` reports a mean volume of -20 dB, and loudness normalization measures an input of -20 LUFS and reaches the requested target.
 
 The `still` method and [watermark image edits](#editing-the-watermark-image) read the image itself rather than asking FFprobe, so give them a real image, such as one from `UploadedFile::fake()->image()`.
 
@@ -1945,6 +1945,8 @@ The `times` argument fails only the first attempts, such as to test a job that r
 ```php
 FFMpeg::fake()->failSaving('videos/*/download.mp4', category: 'signal', times: 1);
 ```
+
+The `failSaving` method fails an encoding, so it doesn't apply to [combined HLS presentations](#combine-completed-hls-presentations), which encode nothing, or to continuous HLS sessions. To fail a live session, describe its camera with a failure instead.
 
 <a name="asserting-exports"></a>
 ### Asserting Exports
@@ -2008,7 +2010,7 @@ FFMpeg::assertQueued(['path' => 'videos/1/master.m3u8', 'queue' => 'media']);
 FFMpeg::assertSaved('videos/1/master.m3u8');
 ```
 
-Queued records also carry the `connection`, `queue`, and `parallel` properties. To assert the dispatch without running the job, you may fake the queue as well. The fake records the export before dispatching it, so `assertQueued`, `assertQueuedTimes`, `assertNotQueued`, and `assertNothingQueued` still work:
+Queued records also carry the `connection`, `queue`, and `parallel` properties, as the job has them after your `configureJob` callback. To assert the dispatch without running the job, you may fake the queue as well. The fake records the export before dispatching it, so `assertQueued`, `assertQueuedTimes`, `assertNotQueued`, and `assertNothingQueued` still work:
 
 ```php
 use Illuminate\Support\Facades\Queue;

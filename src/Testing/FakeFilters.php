@@ -89,12 +89,12 @@ class FakeFilters
 
         $matching = array_values(array_filter($streams, fn (array $stream): bool => match ($type) {
             'v' => $stream['type'] === 'video',
-            'V' => $stream['type'] === 'video' && ! $stream['attachedPic'],
+            'V' => $stream['type'] === 'video' && ! ($stream['disposition']['attached_pic'] ?? 0),
             'a' => $stream['type'] === 'audio',
             's' => $stream['type'] === 'subtitle',
             'd' => $stream['type'] === 'data',
             default => false,
-        } && ($language === null || ($stream['language'] ?? 'und') === $language)));
+        } && ($language === null || ($stream['tags']['language'] ?? 'und') === $language)));
 
         if ($number === null || ! ctype_digit($number)) {
             return $matching;
@@ -222,8 +222,9 @@ class FakeFilters
             },
             'width' => $type === 'video' ? 1920 : null, 'height' => $type === 'video' ? 1080 : null,
             'frameRate' => $type === 'video' ? 30.0 : null, 'sampleRate' => $type === 'audio' ? 48000 : null,
-            'channels' => $type === 'audio' ? 2 : null, 'duration' => $duration, 'attachedPic' => false,
-            'bitrate' => null, 'language' => 'und',
+            'channels' => $type === 'audio' ? 2 : null, 'duration' => $duration, 'bitrate' => null,
+            'pixelFormat' => $type === 'video' ? 'yuv420p' : null, 'rotation' => null, 'disposition' => [],
+            'tags' => [],
         ];
     }
 
@@ -291,8 +292,7 @@ class FakeFilters
 
         return match ($name) {
             'scale' => static::scale($stream, $options),
-            'pad', 'crop' => static::resize($stream, $options['w'] ?? $options['width'] ?? $options[0] ?? null,
-                $options['h'] ?? $options['height'] ?? $options[1] ?? null),
+            'pad', 'crop' => static::frame($stream, $name, $options),
             'transpose' => [...$stream, 'width' => $stream['height'], 'height' => $stream['width']],
             'hstack' => [...$stream, 'width' => $stream['width'] * (int) ($options['inputs'] ?? $inputs)],
             'vstack' => [...$stream, 'height' => $stream['height'] * (int) ($options['inputs'] ?? $inputs)],
@@ -425,6 +425,37 @@ class FakeFilters
             'width' => $width !== null && $width > 0 ? $width : $stream['width'],
             'height' => $height !== null && $height > 0 ? $height : $stream['height'],
         ];
+    }
+
+    /**
+     * Crop or pad the video to the size of the filter, failing like FFmpeg when the size is out of bounds.
+     *
+     * @param  array<string, mixed>  $stream
+     * @param  array<int|string, string>  $options
+     * @return array<string, mixed>
+     */
+    protected static function frame(array $stream, string $filter, array $options): array
+    {
+        $framed = static::resize(
+            $stream,
+            $options['w'] ?? $options['width'] ?? $options[0] ?? null,
+            $options['h'] ?? $options['height'] ?? $options[1] ?? null,
+        );
+
+        // A crop cannot be larger than its input and a pad cannot be smaller, so FFmpeg
+        // fails to configure the filter graph, which the process reports as an error
+        // before it writes anything to the output.
+        $larger = $framed['width'] > $stream['width'] || $framed['height'] > $stream['height'];
+        $smaller = $framed['width'] < $stream['width'] || $framed['height'] < $stream['height'];
+
+        $error = match (true) {
+            $filter === 'crop' && $larger => 'Invalid too big or non positive size for width '
+                ."'{$framed['width']}' or height '{$framed['height']}'",
+            $filter === 'pad' && $smaller => 'Padded dimensions cannot be smaller than input dimensions.',
+            default => null,
+        };
+
+        return $error === null ? $framed : [...$framed, 'error' => "[Parsed_{$filter}_0 @ 0x5f3a2c0] {$error}\n"];
     }
 
     /**

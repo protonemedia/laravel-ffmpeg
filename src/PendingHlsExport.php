@@ -20,6 +20,7 @@ use ProtoneMedia\LaravelFFMpeg\Pipeline\SplitsTwoPass;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\ValidatesSelections;
 use ProtoneMedia\LaravelFFMpeg\Pipeline\WritesManifest;
 use ProtoneMedia\LaravelFFMpeg\Queue\ExportPlan;
+use ProtoneMedia\LaravelFFMpeg\Testing\FFMpegFake;
 use SensitiveParameter;
 
 /**
@@ -489,7 +490,7 @@ class PendingHlsExport implements Exportable, MeasuresDuration, PackagesArtifact
             $renditions[$rendition['type']][$rendition['group']][$rendition['name']] = $id;
         }
 
-        return new HlsExportResult(
+        $presentation = new HlsExportResult(
             [...$files, ...$keys],
             $result->processes()->all(),
             $this->variantFiles,
@@ -501,6 +502,10 @@ class PendingHlsExport implements Exportable, MeasuresDuration, PackagesArtifact
             ),
             provenance: $this->provenance,
         );
+
+        FFMpegFake::active()?->recordResult($result, $presentation);
+
+        return $presentation;
     }
 
     /**
