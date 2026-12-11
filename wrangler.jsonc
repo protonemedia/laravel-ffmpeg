@@ -1,0 +1,14 @@
+{
+    "name": "laravel-ffmpeg-docs",
+    "compatibility_date": "2026-11-15",
+    "workers_dev": false,
+    "preview_urls": false,
+    "routes": [
+        { "pattern": "protone.media/open-source-docs/laravel-ffmpeg", "zone_name": "protone.media" },
+        { "pattern": "protone.media/open-source-docs/laravel-ffmpeg/*", "zone_name": "protone.media" }
+    ],
+    "assets": {
+        "directory": "./docs/dist",
+        "not_found_handling": "404-page"
+    }
+}

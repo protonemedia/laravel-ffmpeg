@@ -204,4 +204,4 @@ Run it in a supervised worker, and give every session a fresh, empty directory. 
 - `FFMpeg::disk('streams')->playlist($path)` returns a `Responsable` playlist whose `mediaUrlsUsing`, `playlistUrlsUsing`, and `keyUrlsUsing` closures rewrite its URLs for your own routes. Each closure receives `?string $target`, `string $source`, and `string $uri`: the reference's disk path, or `null` for an HTTP(S) or root-relative URL, the path of the playlist that contains it, and the reference as the playlist writes it, which v8 resolvers received as the filename.
 - The `audioRendition` and `subtitleRendition` methods add alternate audio and subtitle groups to an HLS export.
 
-The README's "Streaming" sections show each of these in full.
+The pages in `docs/streaming/` show each of these in full.

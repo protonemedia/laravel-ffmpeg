@@ -1,0 +1,14 @@
+{
+    "name": "laravel-ffmpeg-docs-workspace",
+    "private": true,
+    "type": "module",
+    "packageManager": "pnpm@11.5.0",
+    "engines": {
+        "node": ">=24",
+        "pnpm": ">=11.5.0"
+    },
+    "scripts": {
+        "docs:dev": "pnpm --filter laravel-ffmpeg-docs docs:dev",
+        "docs:build": "pnpm --filter laravel-ffmpeg-docs docs:build"
+    }
+}

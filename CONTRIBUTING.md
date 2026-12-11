@@ -44,7 +44,7 @@ The project maintainer lists any additional requirements here.
 
 - **Add tests!** - Your patch won't be accepted if it doesn't have tests.
 
-- **Document any change in behaviour** - Make sure the `README.md` and any other relevant documentation are kept up-to-date.
+- **Document any change in behaviour** - Update the pages in `docs/`, which hold the Laravel PHP, Laravel Rust and Laravel Go examples side by side. Run `pnpm install --frozen-lockfile` and `pnpm docs:dev` to preview them, and `pnpm docs:build` to check for dead links. The Docs workflow also compiles the Rust and Go examples against the main branches of [laravel-rust-ffmpeg](https://github.com/protonemedia/laravel-rust-ffmpeg) and [laravel-go-ffmpeg](https://github.com/protonemedia/laravel-go-ffmpeg). To run those checks locally, clone both repositories into `siblings/`, then run `go test ./...` in `docs-examples/go` and, after copying `siblings/laravel-rust-ffmpeg/Cargo.lock` into `docs-examples/rust`, `cargo build` there.
 
 - **Consider our release cycle** - We try to follow [SemVer v2.0.0](https://semver.org/). Randomly breaking public APIs is not an option.
 

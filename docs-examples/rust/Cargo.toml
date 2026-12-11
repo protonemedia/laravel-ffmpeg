@@ -1,0 +1,12 @@
+[package]
+name = "laravel-ffmpeg-docs-examples"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[dependencies]
+laravel-ffmpeg = { path = "../../siblings/laravel-rust-ffmpeg", features = ["laravel"] }
+laravel = { package = "laravel-rust", version = "0.3", default-features = false, features = ["database-sqlite"] }
+http = "1"
+serde_json = "1"

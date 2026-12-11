@@ -1,0 +1,86 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@source '../../**/*.{md,vue,js,ts}';
+
+@media (min-width: 960px) {
+    .VPNav .VPNavBar.has-sidebar .container {
+        background-color: var(--vp-nav-bg-color);
+        backdrop-filter: blur(16px);
+    }
+
+    .VPNav .VPNavBar.has-sidebar .container > .title {
+        position: relative;
+        width: auto;
+        min-width: var(--vp-sidebar-width);
+        padding-right: 0;
+    }
+
+    .VPNav .VPNavBar.has-sidebar .container > .content {
+        padding-left: 0;
+        background: none;
+        backdrop-filter: none;
+    }
+}
+
+@media (min-width: 1440px) {
+    .VPNav .VPNavBar.has-sidebar .container > .title {
+        min-width: calc((100% - (var(--vp-layout-max-width) - 64px)) / 2 + var(--vp-sidebar-width) - 32px);
+    }
+}
+
+/* The protone.media block is square, unlike the Inertia UI wordmark that the theme sizes by width. The extra
+   .VPNav beats the theme's rule, which base.css declares after this file. */
+.VPNav .VPNavBarTitle .logo {
+    width: auto;
+    height: 30px;
+}
+
+/* The beta banner above the navigation. VitePress offsets the fixed navigation and sidebar by this height. */
+:root {
+    --vp-layout-top-height: 40px;
+}
+
+@media (max-width: 639px) {
+    .beta-banner-detail {
+        display: none;
+    }
+}
+
+.beta-banner {
+    position: fixed;
+    top: 0;
+    right: 0;
+    left: 0;
+    z-index: calc(var(--vp-z-index-nav) + 1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0 6px;
+    flex-wrap: wrap;
+    height: var(--vp-layout-top-height);
+    padding: 0 16px;
+    border-bottom: 1px solid var(--vp-c-warning-soft);
+    background: linear-gradient(var(--vp-c-warning-soft), var(--vp-c-warning-soft)), var(--vp-c-bg);
+    color: var(--vp-c-text-1);
+    font-size: 13px;
+    line-height: 18px;
+    text-align: center;
+}
+
+.beta-banner strong {
+    padding: 0 6px;
+    border-radius: 4px;
+    background-color: var(--vp-c-warning-3);
+    color: var(--vp-c-white);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+.beta-banner a {
+    color: var(--vp-c-warning-1);
+    font-weight: 600;
+    text-decoration: underline;
+}

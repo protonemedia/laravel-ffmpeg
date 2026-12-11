@@ -1,0 +1,97 @@
+name: Docs
+
+on:
+    pull_request:
+        branches: [main]
+    push:
+        branches: [main]
+    schedule:
+        # Laravel Rust and Laravel Go change on their own, so check their examples weekly too.
+        - cron: '0 6 * * 1'
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        name: Build
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: pnpm/action-setup@v6
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: pnpm
+
+            - name: Install dependencies
+              run: pnpm install --frozen-lockfile
+
+            - name: Build docs
+              run: pnpm docs:build
+
+    rust:
+        name: Rust Examples
+        runs-on: ubuntu-latest
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: actions/checkout@v7
+              with:
+                  repository: protonemedia/laravel-rust-ffmpeg
+                  path: siblings/laravel-rust-ffmpeg
+                  persist-credentials: false
+
+            - uses: dtolnay/rust-toolchain@stable
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: docs-examples/rust
+                  cache-on-failure: true
+
+            - name: Use the crate's locked dependencies
+              run: cp siblings/laravel-rust-ffmpeg/Cargo.lock docs-examples/rust/
+
+            - name: Compile the Rust examples
+              working-directory: docs-examples/rust
+              run: cargo rustc --lib -- -D warnings
+
+    go:
+        name: Go Examples
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v7
+
+            - name: Check out Laravel Go FFmpeg
+              id: go-ffmpeg
+              uses: actions/checkout@v7
+              # The repository is private until its first release. Remove this line once it's public.
+              continue-on-error: true
+              with:
+                  repository: protonemedia/laravel-go-ffmpeg
+                  path: siblings/laravel-go-ffmpeg
+                  persist-credentials: false
+
+            - name: Report the skipped check
+              if: steps.go-ffmpeg.outcome != 'success'
+              run: echo "::warning::protonemedia/laravel-go-ffmpeg isn't readable yet, so the Go examples weren't compiled."
+
+            - uses: actions/setup-go@v7
+              if: steps.go-ffmpeg.outcome == 'success'
+              with:
+                  go-version-file: docs-examples/go/go.mod
+                  cache-dependency-path: docs-examples/go/go.sum
+
+            - name: Compile the Go examples
+              if: steps.go-ffmpeg.outcome == 'success'
+              working-directory: docs-examples/go
+              run: go test ./...
