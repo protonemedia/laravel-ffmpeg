@@ -61,7 +61,7 @@ A probe exposes each stream's language, default and forced dispositions, cover-a
 
 ### Mapping Subtitles and Cover Art
 
-Map subtitles and attached pictures explicitly. Choose a subtitle codec the destination accepts. For example, MP4 accepts `mov_text` for text subtitles. This example copies subtitles already compatible with MP4.
+Map subtitles and attached pictures explicitly. The `subtitle` method chooses the subtitle codec, which the destination must accept. For example, MP4 accepts `mov_text` for text subtitles. This example copies subtitles already compatible with MP4.
 
 ::: code-group
 
@@ -74,7 +74,7 @@ $media->export()
     ->map('0:v:1')
     ->video('copy')
     ->audio('copy')
-    ->outputOptions(['-c:s', 'copy'])
+    ->subtitle('copy')
     ->save('subtitles-and-cover.mp4');
 ```
 
@@ -86,7 +86,7 @@ media.export()
     .map("0:v:1")
     .video("copy")
     .audio("copy")
-    .output_options(["-c:s", "copy"])
+    .subtitle("copy")
     .save("subtitles-and-cover.mp4")?;
 ```
 
@@ -103,7 +103,7 @@ result, err := media.Export().
 	Map("0:v:1").
 	Video("copy").
 	Audio("copy").
-	OutputOptions("-c:s", "copy").
+	Subtitle("copy").
 	Save("subtitles-and-cover.mp4")
 # 	_ = result
 # 	return err
@@ -312,7 +312,7 @@ To extract an existing text subtitle track, map it and choose the `webvtt` encod
 // $media is the opened source.
 $media->export()
     ->map('0:s:0')
-    ->outputOptions(['-c:s', 'webvtt'])
+    ->subtitle('webvtt')
     ->toDisk('captions')
     ->save('english.vtt');
 ```
@@ -325,7 +325,7 @@ let destination = DiskPath::new("captions", "english.vtt")?;
 ffmpeg.execute(&source, &destination, |media, target| {
     media.export()
         .map("0:s:0")
-        .output_options(["-c:s", "webvtt"])
+        .subtitle("webvtt")
         .save(target)
 }).await?;
 ```
@@ -350,7 +350,7 @@ if err != nil {
 _, err = ffmpeg.From(ctx).Execute(ctx, source, destination, func(media *ffmpeg.Media, target string) (*ffmpeg.ExportResult, error) {
 	return media.Export().
 		Map("0:s:0").
-		OutputOptions("-c:s", "webvtt").
+		Subtitle("webvtt").
 		Save(target)
 })
 # 	return err
@@ -420,7 +420,7 @@ CRF and bitrate are mutually exclusive, including inherited settings. Two-pass e
 
 ## Configuring Encoders and Individual Audio Tracks {#configure-encoders-and-individual-audio-tracks}
 
-The order of the audio maps determines which track gets each override. In this example, the source's second audio track becomes the first output track and is encoded as 48 kHz stereo.
+The order of the audio maps determines which track gets each override. In this example, the source's second audio track becomes the first output track and is encoded as 48 kHz stereo. The video gets a keyframe every 48 frames, without extra keyframes at scene cuts.
 
 ::: code-group
 
@@ -432,7 +432,7 @@ $media->export()
     ->map('0:a:0')
     ->video('libx264', crf: 22)
     ->audio('aac', bitrate: '128k')
-    ->videoOptions(['-x264-params', 'keyint=48:scenecut=0'])
+    ->keyframeInterval(48)
     ->color('bt709', 'bt709', 'bt709')
     ->audioStream(0, fn ($audio) => $audio
         ->sampleRate(48000)
@@ -454,7 +454,7 @@ media.export()
     .crf(22.0)
     .audio("aac")
     .audio_bitrate("128k")
-    .video_option("x264-params", "keyint=48:scenecut=0")
+    .keyframe_interval(48)
     .color("bt709", "bt709", "bt709", "tv")
     .audio_stream(0, Track::default().sample_rate(48_000).channels(2))
     .audio_stream(1, Track::default().bitrate("96k").filter("volume=0.5"))
@@ -475,7 +475,7 @@ result, err := media.Export().
 	CRF(22).
 	Audio("aac").
 	AudioBitrate("128k").
-	VideoOption("x264-params", "keyint=48:scenecut=0").
+	KeyframeInterval(48).
 	Color("bt709", "bt709", "bt709", "tv").
 	AudioStream(0, ffmpeg.NewTrack().SampleRate(48_000).Channels(2)).
 	AudioStream(1, ffmpeg.NewTrack().Bitrate("96k").Filter("volume=0.5")).
@@ -499,8 +499,7 @@ AAC preserves the source's channel layout by default, including 5.1. To encode a
 // $media is the opened source.
 $media->export()
     ->video('libx264')
-    ->audio('aac', bitrate: '128k')
-    ->audioOptions(['-ac', '2'])
+    ->audio('aac', bitrate: '128k', channels: 2)
     ->save('stereo.mp4');
 ```
 
@@ -509,7 +508,7 @@ media.export()
     .video("libx264")
     .audio("aac")
     .audio_bitrate("128k")
-    .audio_option("ac", 2)
+    .audio_channels(2)
     .save("stereo.mp4")?;
 ```
 
@@ -523,7 +522,7 @@ result, err := media.Export().
 	Video("libx264").
 	Audio("aac").
 	AudioBitrate("128k").
-	AudioOption("ac", 2).
+	AudioChannels(2).
 	Save("stereo.mp4")
 # 	_ = result
 # 	return err
@@ -583,27 +582,23 @@ Changing a color tag does not convert the pixels. A non-PQ, non-HLG transfer rem
 
 ### Declaring Hardware Devices
 
-You may declare named devices in the global options. A derived device must refer to an earlier declaration.
+You may declare named hardware devices on an export, each opened at a path or derived from an earlier device. A derived device must refer to an earlier declaration. Marking a device for filters makes it the filter graph's device and replaces any device chosen for filters before.
 
 ::: code-group
 
 ```php [Laravel PHP]
 // $media is the opened source.
 $export = $media->export()
-    ->globalOptions([
-        '-init_hw_device', 'vaapi=base:/dev/dri/renderD128',
-        '-init_hw_device', 'qsv=derived@base',
-        '-filter_hw_device', 'derived',
-    ]);
+    ->hardwareDevice('vaapi', 'base', path: '/dev/dri/renderD128')
+    ->hardwareDevice('qsv', 'derived', from: 'base', filters: true);
 ```
 
 ```rust [Laravel Rust]
+use laravel_ffmpeg::export::HardwareDevice;
+
 let export = media.export()
-    .global_options([
-        "-init_hw_device", "vaapi=base:/dev/dri/renderD128",
-        "-init_hw_device", "qsv=derived@base",
-        "-filter_hw_device", "derived",
-    ]);
+    .hardware_device(HardwareDevice::new("vaapi", "base").path("/dev/dri/renderD128"))
+    .hardware_device(HardwareDevice::new("qsv", "derived").derived_from("base").for_filters());
 ```
 
 ```go [Laravel Go]
@@ -613,11 +608,8 @@ let export = media.export()
 #
 # func _(media *ffmpeg.Media) error {
 export := media.Export().
-	GlobalOptions(
-		"-init_hw_device", "vaapi=base:/dev/dri/renderD128",
-		"-init_hw_device", "qsv=derived@base",
-		"-filter_hw_device", "derived",
-	)
+	HardwareDevice(ffmpeg.NewHardwareDevice("vaapi", "base").Path("/dev/dri/renderD128")).
+	HardwareDevice(ffmpeg.NewHardwareDevice("qsv", "derived").DerivedFrom("base").ForFilters())
 # 	_ = export
 # 	return nil
 # }

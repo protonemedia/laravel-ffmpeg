@@ -35,7 +35,7 @@ class WebVideo
             ->video('libx264', crf: 23, preset: 'medium')
             ->audio('aac', bitrate: '128k')
             ->resize(width: 640)
-            ->outputOptions(['-movflags', '+faststart']);
+            ->fastStart();
     }
 }
 ```

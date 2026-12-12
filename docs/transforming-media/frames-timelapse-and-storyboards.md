@@ -54,14 +54,14 @@ func Poster(ctx context.Context, source ffmpeg.DiskPath) error {
 
 :::
 
-For an in-memory JPEG, call `get` on the frame builder. A JPEG quality scale of 3 preserves more detail than 20. Rust and Go accept 1 through 31 and report an error if you set JPEG quality on a PNG. The handler can return the bytes as a download without creating a file on your application disk.
+For an in-memory JPEG, call `get` on the frame builder. A JPEG quality scale of 3 preserves more detail than 20. The `quality` method accepts 1 through 31 and reports an error for a PNG, because PNG images are lossless. The handler can return the bytes as a download without creating a file on your application disk.
 
 ::: code-group
 
 ```php [Laravel PHP]
 // $media is an opened video on a Laravel disk.
 $bytes = $media->frame(at: 12.5)
-    ->outputOptions(['-q:v', '3'])
+    ->quality(3)
     ->get();
 
 return response($bytes, 200, [
@@ -121,7 +121,7 @@ To extract thumbnails at regular intervals, you may supply the interval in secon
 // $media is an opened video on a Laravel disk.
 $media->frames(every: 2)
     ->resize(width: 320)
-    ->outputOptions(['-q:v', '3']) // JPEG quality.
+    ->quality(3)
     ->save('frames/frame-%05d.jpg');
 ```
 
