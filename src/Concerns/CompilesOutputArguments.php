@@ -67,6 +67,21 @@ trait CompilesOutputArguments
         }
 
         $this->validateCopyOptions();
+        $this->ensureFastStartIsSupported();
+    }
+
+    /**
+     * Ensure fast start only targets a container whose index the MP4 muxer can move.
+     */
+    protected function ensureFastStartIsSupported(): void
+    {
+        // Every other muxer silently ignores the MP4 flags, so we will reject fast start
+        // before encoding, instead of publishing a file that still needs its index.
+        if ($this->fastStart && ! $this->supportsFastStart()) {
+            throw new InvalidArgumentException(
+                'Fast start requires an MP4 or QuickTime destination with an mp4, m4v, m4a, mov, or 3gp extension.'
+            );
+        }
     }
 
     /**

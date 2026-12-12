@@ -317,6 +317,15 @@ class EncodingOptionsTest extends TestCase
                     ->videoStream(1, fn (VideoStreamSettings $video) => $video->codec('libx264')),
                 ['-pix_fmt:v:1' => 'yuv420p'],
             ],
+            'pixel format helper' => [
+                fn (ExportOutput $output) => $output->video('libx264')->pixelFormat('yuv422p')->pixelFormat('yuv444p'),
+                ['-pix_fmt:v' => 'yuv444p'],
+            ],
+            'track pixel format helper' => [
+                fn (ExportOutput $output) => $output->video('libx264')
+                    ->videoStream(1, fn (VideoStreamSettings $video) => $video->pixelFormat('yuv422p')),
+                ['-pix_fmt:v' => 'yuv420p', '-pix_fmt:v:1' => 'yuv422p'],
+            ],
             'track choosing a pixel format' => [
                 fn (ExportOutput $output) => $output->video('libx264')
                     ->videoStream(1, fn (VideoStreamSettings $video) => $video->options(['-pix_fmt', 'yuv444p'])),
@@ -349,6 +358,182 @@ class EncodingOptionsTest extends TestCase
         );
 
         $this->assertLessThan(array_search('-i', $command, true), array_search('-init_hw_device', $command, true));
+    }
+
+    #[TestWith([true])]
+    #[TestWith([false])]
+    public function test_option_helpers_compile_their_options_and_replace_earlier_values(bool $restricted): void
+    {
+        config(['laravel-ffmpeg.restrict_options' => $restricted]);
+
+        $arguments = $this->arguments((new ExportOutput('output.mp4', 'memory'))
+            ->video('libx264')
+            ->keyframeInterval(48)
+            ->keyframeInterval(24)
+            ->audio('aac', channels: 6)
+            ->audio(channels: 2)
+            ->subtitle('copy')
+            ->subtitle('mov_text')
+            ->fastStart()
+            ->fastStart()
+            ->videoStream(1, fn (VideoStreamSettings $video) => $video->keyframeInterval(12)));
+        $values = fn (string $option): array => array_map(
+            fn (int $index): string => $arguments[$index + 1],
+            array_keys($arguments, $option, true),
+        );
+
+        $this->assertSame(['24'], $values('-g:v'));
+        $this->assertSame(['24'], $values('-keyint_min:v'));
+        $this->assertSame(['0'], $values('-sc_threshold:v'));
+        $this->assertSame(['12'], $values('-g:v:1'));
+        $this->assertSame(['12'], $values('-keyint_min:v:1'));
+        $this->assertSame(['0'], $values('-sc_threshold:v:1'));
+        $this->assertSame(['2'], $values('-ac:a'));
+        $this->assertSame(['aac'], $values('-c:a'));
+        $this->assertSame(['mov_text'], $values('-c:s'));
+        $this->assertSame(['+faststart'], $values('-movflags'));
+    }
+
+    #[DataProvider('invalidOptionHelperProvider')]
+    public function test_option_helpers_reject_invalid_values(Closure $configure, string $message): void
+    {
+        $this->expectExceptionMessage($message);
+
+        $this->arguments($configure($this->destination()));
+    }
+
+    public static function invalidOptionHelperProvider(): array
+    {
+        return [
+            'zero keyframe interval' => [
+                fn (ExportOutput $output) => $output->keyframeInterval(0),
+                'The keyframe interval [0] must be positive.',
+            ],
+            'negative track keyframe interval' => [
+                fn (ExportOutput $output) => $output->videoStream(0, fn ($video) => $video->keyframeInterval(-5)),
+                'The keyframe interval [-5] must be positive.',
+            ],
+            'option as pixel format' => [
+                fn (ExportOutput $output) => $output->pixelFormat('-i'),
+                'The FFmpeg option [pix_fmt] has an invalid value.',
+            ],
+            'option as subtitle encoder' => [
+                fn (ExportOutput $output) => $output->subtitle('-i'),
+                'The FFmpeg option [c] has an invalid value.',
+            ],
+            'zero channels' => [
+                fn (ExportOutput $output) => $output->audio(channels: 0),
+                'The FFmpeg option [ac] has an invalid value.',
+            ],
+            'fast start in Matroska' => [
+                fn (ExportOutput $output) => $output->fastStart(),
+                'Fast start requires an MP4 or QuickTime destination with an mp4, m4v, m4a, mov, or 3gp extension.',
+            ],
+        ];
+    }
+
+    #[TestWith(['output.mp4'])]
+    #[TestWith(['output.M4V'])]
+    #[TestWith(['output.m4a'])]
+    #[TestWith(['output.mov'])]
+    #[TestWith(['output.3gp'])]
+    public function test_fast_start_accepts_mp4_family_destinations(string $path): void
+    {
+        $this->assertContains('+faststart', $this->arguments((new ExportOutput($path, 'memory'))->fastStart()));
+    }
+
+    public function test_raw_fast_start_options_keep_working_in_other_containers(): void
+    {
+        $this->assertContains(
+            '+faststart',
+            $this->arguments($this->destination()->outputOptions(['-movflags', '+faststart'])),
+        );
+    }
+
+    public function test_hardware_devices_compile_to_global_options(): void
+    {
+        Process::fake();
+
+        $command = FFMpeg::disk('memory')
+            ->open('unread.mp4')
+            ->export()
+            ->hardwareDevice('vaapi', 'base', path: '/dev/dri/renderD128', filters: true)
+            ->hardwareDevice('qsv', 'derived', from: 'base', filters: true)
+            ->hardwareDevice('cuda', 'gpu')
+            ->inspect();
+        $input = array_search('-i', $command, true);
+
+        $this->assertSame([
+            '-init_hw_device', 'vaapi=base:/dev/dri/renderD128',
+            '-init_hw_device', 'qsv=derived@base',
+            '-filter_hw_device', 'derived',
+            '-init_hw_device', 'cuda=gpu',
+        ], array_slice($command, array_search('-init_hw_device', $command, true), 8));
+        $this->assertLessThan($input, array_search('-filter_hw_device', $command, true));
+        $this->assertSame(['derived'], array_values(array_intersect_key(
+            $command,
+            array_flip(array_map(fn ($index) => $index + 1, array_keys($command, '-filter_hw_device', true))),
+        )));
+        Process::assertNothingRan();
+    }
+
+    #[DataProvider('invalidHardwareDeviceProvider')]
+    public function test_hardware_devices_reject_invalid_declarations(Closure $declare, string $message): void
+    {
+        $this->expectExceptionMessage($message);
+
+        $declare(FFMpeg::disk('memory')->open('unread.mp4')->frame());
+    }
+
+    public static function invalidHardwareDeviceProvider(): array
+    {
+        return [
+            'path and parent' => [
+                fn ($frame) => $frame->hardwareDevice('qsv', 'derived', path: '/dev/dri/renderD128', from: 'base'),
+                'The hardware device [derived] is either opened at a path or derived from a device, not both.',
+            ],
+            'undeclared parent' => [
+                fn ($frame) => $frame->hardwareDevice('qsv', 'derived', from: 'base'),
+                'Hardware devices must derive from an earlier declaration.',
+            ],
+            'repeated name' => [
+                fn ($frame) => $frame->hardwareDevice('cuda', 'gpu')->hardwareDevice('cuda', 'gpu'),
+                'Hardware device names must be unique.',
+            ],
+            'unknown type' => [
+                fn ($frame) => $frame->hardwareDevice('bogus', 'gpu'),
+                'The FFmpeg option [init_hw_device] has an invalid value.',
+            ],
+        ];
+    }
+
+    public function test_real_keyframe_interval_and_fast_start(): void
+    {
+        $this->realFixture();
+
+        $this->media('source.mkv')
+            ->export()
+            ->withoutAudio()
+            ->video('libx264')
+            ->keyframeInterval(3)
+            ->fastStart()
+            ->save('keyframes.mp4');
+
+        $probe = Process::run([
+            config('laravel-ffmpeg.ffprobe.binaries'), '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+            'frame=key_frame', '-of', 'json', $this->path('keyframes.mp4'),
+        ]);
+
+        $this->assertProcessSucceeded($probe);
+        $this->assertSame(
+            [1, 0, 0, 1, 0, 0, 1, 0, 0, 1],
+            array_column(json_decode($probe->output(), true)['frames'], 'key_frame'),
+        );
+
+        $bytes = file_get_contents($this->path('keyframes.mp4'));
+
+        $this->assertLessThan(strpos($bytes, 'mdat'), strpos($bytes, 'moov'));
+        $this->assertWorkspacesAreCleanedUp();
     }
 
     protected function realFixture(): void

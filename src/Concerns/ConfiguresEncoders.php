@@ -104,6 +104,30 @@ trait ConfiguresEncoders
     }
 
     /**
+     * Set the pixel format of every output video track.
+     */
+    public function pixelFormat(string $format): static
+    {
+        return $this->videoOptions(['-pix_fmt', $format]);
+    }
+
+    /**
+     * Place a keyframe every given number of frames in every output video track.
+     */
+    public function keyframeInterval(int $frames): static
+    {
+        return $this->videoOptions(VideoStreamSettings::keyframeIntervalOptions($frames));
+    }
+
+    /**
+     * Set the encoder of every output subtitle track.
+     */
+    public function subtitle(string $codec): static
+    {
+        return $this->replaceOutputOptions(['-c:s', $codec]);
+    }
+
+    /**
      * Set the video encoder, bitrate, CRF and preset.
      */
     public function video(
@@ -148,17 +172,19 @@ trait ConfiguresEncoders
     }
 
     /**
-     * Set the audio encoder and bitrate.
+     * Set the audio encoder, bitrate and number of channels.
      */
-    public function audio(?string $codec = null, mixed $bitrate = null): static
+    public function audio(?string $codec = null, mixed $bitrate = null, ?int $channels = null): static
     {
         $this->assertOutputMutable();
         $this->codec($codec);
         $this->bitrate($bitrate);
 
+        $settings = $channels === null ? [] : (new AudioStreamSettings)->channels($channels)->settings();
+
         $this->audio = array_replace($this->audio, collect([
             'codec' => $codec, 'bitrate' => $bitrate,
-        ])->whereNotNull()->all());
+        ])->whereNotNull()->all(), $settings);
 
         return $this;
     }

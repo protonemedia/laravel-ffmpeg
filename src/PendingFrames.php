@@ -24,6 +24,7 @@ class PendingFrames implements Exportable, MeasuresDuration, PackagesArtifacts, 
     use Concerns\Clips;
     use Concerns\Fades;
     use Concerns\GlobalOptions;
+    use Concerns\JpegQuality;
     use Concerns\OutputOptions;
     use Concerns\ResourceFilters;
     use Concerns\Resources;
@@ -144,7 +145,7 @@ class PendingFrames implements Exportable, MeasuresDuration, PackagesArtifacts, 
             $default[$index + 1] .= ",{$filter}";
         }
 
-        $options = ['-f', 'image2', '-start_number', '1'];
+        $options = [...$this->qualityOptions($outputs[0]), '-f', 'image2', '-start_number', '1'];
 
         if ($this->count !== null) {
             $options[] = '-frames:v';

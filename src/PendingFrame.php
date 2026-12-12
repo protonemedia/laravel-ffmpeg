@@ -21,6 +21,7 @@ class PendingFrame implements Exportable, MeasuresDuration, ShapesCommand, Valid
 {
     use Concerns\Fades;
     use Concerns\GlobalOptions;
+    use Concerns\JpegQuality;
     use Concerns\OutputOptions;
     use Concerns\ResourceFilters;
     use Concerns\Resources;
@@ -87,7 +88,8 @@ class PendingFrame implements Exportable, MeasuresDuration, ShapesCommand, Valid
     public function command(array $default, array $outputs, array $paths, ?array $outputPaths): array
     {
         array_splice($default, -1, 0, [
-            '-ss', CommandCompiler::timestamp($this->at), '-frames:v', '1', '-update', '1', '-f', 'image2',
+            '-ss', CommandCompiler::timestamp($this->at), ...$this->qualityOptions($outputs[0]),
+            '-frames:v', '1', '-update', '1', '-f', 'image2',
         ]);
 
         return $default;

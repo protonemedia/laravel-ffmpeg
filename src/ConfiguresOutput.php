@@ -105,6 +105,11 @@ trait ConfiguresOutput
     protected bool $requiresVideo = false;
 
     /**
+     * Indicates if the index of the output moves to the front of the file.
+     */
+    protected bool $fastStart = false;
+
+    /**
      * The input the container metadata is copied from, or -1 to omit it.
      */
     protected ?int $metadataSource = null;
@@ -132,6 +137,35 @@ trait ConfiguresOutput
         $this->assertOutputMutable();
 
         $this->outputOptions = CommandCompiler::options([...$this->outputOptions, ...$tokens], 'output');
+
+        return $this;
+    }
+
+    /**
+     * Move the index of an MP4 or QuickTime output to the front, so playback may start while it downloads.
+     */
+    public function fastStart(): static
+    {
+        $this->replaceOutputOptions(['-movflags', '+faststart']);
+
+        $this->fastStart = true;
+
+        return $this;
+    }
+
+    /**
+     * Add allowed raw FFmpeg options to the output, replacing any earlier value of the same options.
+     */
+    protected function replaceOutputOptions(array $tokens): static
+    {
+        $this->assertOutputMutable();
+
+        $replaced = array_column(CommandCompiler::pairs($tokens), 0);
+
+        $this->outputOptions = CommandCompiler::options(
+            [...CommandCompiler::withoutOptions($this->outputOptions, $replaced), ...$tokens],
+            'output',
+        );
 
         return $this;
     }
@@ -246,6 +280,16 @@ trait ConfiguresOutput
     }
 
     /**
+     * Determine if the destination is an MP4 or QuickTime container, whose index fast start moves to the front.
+     *
+     * The export root has no destination until it is saved.
+     */
+    protected function supportsFastStart(): bool
+    {
+        return true;
+    }
+
+    /**
      * Get the default video map, which is optional unless the user configured the video.
      */
     protected function defaultVideoMap(): string
@@ -336,6 +380,7 @@ trait ConfiguresOutput
             'omitAudio' => $this->omitAudio,
             'omitVideo' => $this->omitVideo,
             'requiresVideo' => $this->requiresVideo,
+            'fastStart' => $this->fastStart,
             'metadataSource' => $this->metadataSource,
             'chapterSource' => $this->chapterSource,
             'clip' => $this->clip,

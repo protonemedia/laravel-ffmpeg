@@ -27,6 +27,7 @@ class PendingStoryboard implements Exportable, MeasuresDuration, PackagesArtifac
     use Concerns\Clips;
     use Concerns\Fades;
     use Concerns\GlobalOptions;
+    use Concerns\JpegQuality;
     use Concerns\OutputOptions;
     use Concerns\ResourceFilters;
     use Concerns\Resources;
@@ -231,7 +232,9 @@ class PendingStoryboard implements Exportable, MeasuresDuration, PackagesArtifac
             ? '[sheets]'
             : (string) (intdiv($this->frames - 1, $this->columns * $this->rows) + 1);
 
-        array_splice($command, -1, 0, ['-f', 'image2', '-start_number', '1', '-frames:v', $sheets]);
+        array_splice($command, -1, 0, [
+            ...$this->qualityOptions($outputs[0]), '-f', 'image2', '-start_number', '1', '-frames:v', $sheets,
+        ]);
 
         return $command;
     }

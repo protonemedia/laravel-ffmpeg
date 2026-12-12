@@ -137,6 +137,39 @@ class VideoStreamSettings
     }
 
     /**
+     * Set the pixel format of the track.
+     */
+    public function pixelFormat(string $format): static
+    {
+        return $this->options(['-pix_fmt', $format]);
+    }
+
+    /**
+     * Place a keyframe every given number of frames in the track.
+     */
+    public function keyframeInterval(int $frames): static
+    {
+        return $this->options(self::keyframeIntervalOptions($frames));
+    }
+
+    /**
+     * Get the encoder options that place a keyframe every given number of frames.
+     *
+     * @internal
+     */
+    public static function keyframeIntervalOptions(int $frames): array
+    {
+        if ($frames < 1) {
+            throw new InvalidArgumentException("The keyframe interval [{$frames}] must be positive.");
+        }
+
+        // A scene change would otherwise insert an extra keyframe and start a new group
+        // of pictures early, so we will disable scene detection to keep every group
+        // exactly the given number of frames, which segmenters and players expect.
+        return ['-g', (string) $frames, '-keyint_min', (string) $frames, '-sc_threshold', '0'];
+    }
+
+    /**
      * Compile the filters that tag frames with the given color characteristics.
      *
      * The values must pass color option validation first.

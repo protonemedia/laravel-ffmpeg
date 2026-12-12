@@ -24,6 +24,8 @@ use Throwable;
 
 /**
  * A media input on a disk, in a local file, or behind another input source.
+ *
+ * @phpstan-consistent-constructor
  */
 class Media
 {
@@ -79,6 +81,26 @@ class Media
 
         $this->source = $source;
         $this->options = CommandCompiler::options($inputOptions, 'input');
+    }
+
+    /**
+     * Get a copy of the media that FFmpeg decodes with the given hardware acceleration.
+     *
+     * Calling it again replaces the earlier hardware decoding options.
+     */
+    public function hardwareDecoding(string $type, ?string $device = null, ?string $outputFormat = null): static
+    {
+        $decoding = ['-hwaccel' => $type, '-hwaccel_device' => $device, '-hwaccel_output_format' => $outputFormat];
+        $options = CommandCompiler::withoutOptions($this->options, array_keys($decoding));
+
+        foreach ($decoding as $option => $value) {
+            if ($value !== null) {
+                $options[] = $option;
+                $options[] = $value;
+            }
+        }
+
+        return new static($this->disk, $this->source, $options);
     }
 
     /**

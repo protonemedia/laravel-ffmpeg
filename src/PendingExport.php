@@ -461,6 +461,49 @@ class PendingExport implements Exportable
     }
 
     /**
+     * Declare a named hardware device, opened at a path or derived from an earlier device.
+     *
+     * The filters use the device when requested, replacing any device they used before.
+     */
+    public function hardwareDevice(
+        string $type,
+        string $name,
+        ?string $path = null,
+        ?string $from = null,
+        bool $filters = false,
+    ): static {
+        $this->assertMutable();
+
+        if ($path !== null && $from !== null) {
+            throw new InvalidArgumentException(
+                "The hardware device [{$name}] is either opened at a path or derived from a device, not both."
+            );
+        }
+
+        $device = match (true) {
+            $path !== null => "{$type}={$name}:{$path}",
+            $from !== null => "{$type}={$name}@{$from}",
+            default => "{$type}={$name}",
+        };
+
+        $tokens = ['-init_hw_device', $device];
+
+        if (! $filters) {
+            return $this->globalOptions($tokens);
+        }
+
+        // The filters use a single device, so we will drop the device an earlier call
+        // chose for them, rather than reject the repeated -filter_hw_device option.
+        $this->globalOptions = CommandCompiler::options([
+            ...CommandCompiler::withoutOptions($this->globalOptions, ['-filter_hw_device']),
+            ...$tokens,
+            '-filter_hw_device', $name,
+        ], 'global');
+
+        return $this;
+    }
+
+    /**
      * Register a callback that receives the progress of the execution.
      */
     public function onProgress(callable $callback): static

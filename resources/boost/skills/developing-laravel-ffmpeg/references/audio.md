@@ -2,7 +2,7 @@
 
 ## Stereo for the Web
 
-The `aac` encoder keeps the source's channel layout, so a 5.1 source stays 5.1. To encode stereo for web playback, pass `-ac` to the `audioOptions` method, or call `channels` on an individual audio track:
+The `aac` encoder keeps the source's channel layout, so a 5.1 source stays 5.1. To encode stereo for web playback, pass the `channels` argument to the `audio` method, or call `channels` on an individual audio track:
 
 ```php
 use ProtoneMedia\LaravelFFMpeg\AudioStreamSettings;
@@ -13,8 +13,7 @@ $media = FFMpeg::disk('uploads')
 
 $media->export()
     ->video('libx264')
-    ->audio('aac', bitrate: '128k')
-    ->audioOptions(['-ac', '2'])
+    ->audio('aac', bitrate: '128k', channels: 2)
     ->save('videos/stereo.mp4');
 
 $media->export()

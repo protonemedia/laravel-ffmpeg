@@ -152,6 +152,46 @@ class HlsTest extends TestCase
         $this->assertNotContains('independent_segments', $command);
     }
 
+    public function test_hevc_variants_carry_the_hvc1_tag(): void
+    {
+        Process::fake();
+        $command = FFMpeg::disk('absent')
+            ->open('unread.mp4')
+            ->hls()
+            ->variant('hevc', fn (HlsVariant $variant) => $variant->video('libx265'))
+            ->variant('avc', fn (HlsVariant $variant) => $variant->video('libx264'))
+            ->inspect();
+        $hevc = array_slice($command, 0, array_search('[output:0]', $command, true));
+        $avc = array_slice($command, count($hevc) + 1);
+
+        $this->assertSame('hvc1', $hevc[array_search('-tag:v', $hevc, true) + 1]);
+        $this->assertNotContains('-tag:v', $avc);
+        Process::assertNothingRan();
+    }
+
+    public function test_real_hevc_variants_are_tagged_hvc1(): void
+    {
+        $ffmpeg = $this->useRealFFMpeg();
+        $path = $this->root.'/hevc-source.mp4';
+
+        $this->assertProcessSucceeded(Process::run([$ffmpeg, '-v', 'error', '-f', 'lavfi',
+            '-i', 'testsrc2=size=96x64:rate=10:duration=1', '-c:v', 'libx264', '-threads', '1', $path]));
+
+        Storage::disk('local')->put('hevc-source.mp4', file_get_contents($path));
+
+        $result = FFMpeg::disk('local')
+            ->open('hevc-source.mp4')
+            ->hls(0.5)
+            ->fmp4()
+            ->variant('hevc', fn (HlsVariant $variant) => $variant->video('libx265')
+                ->videoOptions(['-x265-params', 'log-level=1:pools=1:frame-threads=1']))
+            ->save('hevc/master.m3u8');
+        $init = $result->files()->firstWhere('role', 'hls-init');
+
+        $this->assertStringContainsString('hvc1', Storage::disk('local')->get($init->path));
+        $this->assertWorkspacesAreCleanedUp();
+    }
+
     public function test_variants_cannot_be_saved_on_their_own(): void
     {
         $this->assertFalse(is_callable([new HlsVariant, 'toDisk']));

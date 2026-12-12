@@ -110,8 +110,24 @@ class ExportOutput
      */
     public function holdsAudioOnly(): bool
     {
-        return in_array(strtolower(pathinfo($this->path, PATHINFO_EXTENSION)), [
+        return in_array($this->extension(), [
             'aac', 'aif', 'aiff', 'caf', 'flac', 'm4a', 'm4b', 'mka', 'mp3', 'oga', 'ogg', 'opus', 'wav',
         ], true);
+    }
+
+    /**
+     * Determine if the destination's extension names an MP4 or QuickTime container.
+     */
+    protected function supportsFastStart(): bool
+    {
+        return in_array($this->extension(), ['mp4', 'm4v', 'm4a', 'mov', '3gp'], true);
+    }
+
+    /**
+     * Get the lowercase extension of the destination.
+     */
+    protected function extension(): string
+    {
+        return strtolower(pathinfo($this->path, PATHINFO_EXTENSION));
     }
 }

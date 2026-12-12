@@ -201,6 +201,36 @@ class InputHelpersTest extends TestCase
         }
     }
 
+    public function test_hardware_decoding_returns_new_media_with_input_options(): void
+    {
+        Process::fake();
+        $media = FFMpeg::disk('memory')->open('hardware.mp4', inputOptions: ['-probesize', '65536']);
+        $decoded = $media->hardwareDecoding('vaapi', '/dev/dri/renderD128')
+            ->hardwareDecoding('cuda', device: '0', outputFormat: 'cuda');
+        $command = $decoded->export()->inspect();
+        $input = array_search('-i', $command, true);
+
+        $this->assertNotSame($media, $decoded);
+        $this->assertSame(['-probesize', '65536'], $media->inputOptions());
+        $this->assertSame(
+            ['-probesize', '65536', '-hwaccel', 'cuda', '-hwaccel_device', '0', '-hwaccel_output_format', 'cuda'],
+            $decoded->inputOptions(),
+        );
+        $this->assertSame(
+            ['-probesize', '65536', '-hwaccel', 'qsv'],
+            $media->hardwareDecoding('qsv')->hardwareDecoding('qsv')->inputOptions(),
+        );
+        $this->assertLessThan($input, array_search('-hwaccel', $command, true));
+        Process::assertNothingRan();
+    }
+
+    public function test_hardware_decoding_uses_the_input_option_rules(): void
+    {
+        $this->expectExceptionMessage('The FFmpeg option [hwaccel] has an invalid value.');
+
+        FFMpeg::disk('memory')->open('hardware.mp4')->hardwareDecoding('auto');
+    }
+
     public static function invalidInputOptionsProvider(): array
     {
         return [
