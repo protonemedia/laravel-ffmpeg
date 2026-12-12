@@ -110,11 +110,11 @@ class PendingAudioMix implements Exportable, MeasuresDuration, OwnsGraph, RunsAn
     }
 
     /**
-     * Set the audio encoder and bitrate.
+     * Set the audio encoder, bitrate and number of channels.
      */
-    public function audio(?string $codec = null, mixed $bitrate = null): static
+    public function audio(?string $codec = null, mixed $bitrate = null, ?int $channels = null): static
     {
-        $this->export->audio($codec, $bitrate);
+        $this->export->audio($codec, $bitrate, $channels);
 
         return $this;
     }

@@ -354,6 +354,22 @@ class DashTest extends TestCase
         $this->assertWorkspacesAreCleanedUp();
     }
 
+    public function test_dash_keeps_owning_the_keyframe_interval(): void
+    {
+        Process::fake();
+
+        $export = (new PendingDashExport(FFMpeg::disk('local')->open('unread.mp4'), 'local', 0.7))
+            ->adaptationSet('picture', 'video')
+            ->representation('fixed', 'picture', fn (DashRepresentation $r) => $r->map('0:v:0')->keyframeInterval(24));
+
+        $this->assertThrows(
+            fn () => $export->inspect(),
+            InvalidArgumentException::class,
+            'DASH owns video encoder GOP and segment alignment settings.',
+        );
+        Process::assertNothingRan();
+    }
+
     public function test_wrong_stream_mapping_fails_before_encoding(): void
     {
         $export = (new PendingDashExport($this->source(), 'local', 1))

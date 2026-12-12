@@ -2,6 +2,18 @@
 
 All Notable changes to `pbmedia/laravel-ffmpeg` will be documented in this file
 
+## 9.2.0 - 2026-12-12
+
+* Add the `quality` method to frames, frame sequences, and storyboards, which sets the JPEG quality scale from 1 to 31 and rejects PNG destinations
+* Tag `libx265` video in HLS exports as `hvc1`, so Apple players can decode the HEVC variants
+* Add the `subtitle` method to exports and their outputs, which sets the subtitle encoder, such as `mov_text` or `webvtt`
+* Add the `pixelFormat` method to exports, their outputs, and individual video tracks, which replaces the default `yuv420p` pixel format of `libx264`
+* Add the `channels` argument to the `audio` method, which sets the number of channels of every audio track
+* Add the `fastStart` method to exports and their outputs, which moves the index of MP4 and QuickTime files to the front and rejects other destinations before encoding
+* Add the `keyframeInterval` method to exports, their outputs, and individual video tracks, which places a keyframe every given number of frames
+* Add the `hardwareDecoding` method to media, which returns a copy that FFmpeg decodes with the given hardware acceleration
+* Add the `hardwareDevice` method to every builder that accepts global options, which declares a hardware device at a path or derived from an earlier device, optionally for the filters
+
 ## 9.1.0 - 2026-12-04
 
 * Add `FFMpeg::fake()`, which answers FFmpeg and FFprobe without the binaries, describes inputs with `FFMpeg::video()`, `audio()`, `image()`, `metadata()`, and `failure()`, and writes placeholder outputs for every builder

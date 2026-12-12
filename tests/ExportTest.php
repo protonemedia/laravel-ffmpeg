@@ -728,6 +728,66 @@ class ExportTest extends TestCase
         ];
     }
 
+    #[DataProvider('imageQualityProvider')]
+    public function test_image_quality_sets_the_jpeg_quality_scale(Closure $capture, string $png): void
+    {
+        $this->fakePipeline();
+
+        $command = $capture(FFMpeg::disk('memory')->open('source.mp4'))
+            ->quality(10)
+            ->quality(3)
+            ->inspect();
+        $index = array_search('-q:v', $command, true);
+
+        $this->assertSame('3', $command[$index + 1]);
+        $this->assertSame([$index], array_keys($command, '-q:v', true));
+        $this->assertGreaterThan(array_search('-i', $command, true), $index);
+
+        foreach ([0, 32] as $quality) {
+            $this->assertThrows(
+                fn () => $capture(FFMpeg::disk('memory')->open('source.mp4'))->quality($quality),
+                InvalidArgumentException::class,
+                "The JPEG quality [{$quality}] must be between 1 and 31.",
+            );
+        }
+
+        $this->assertThrows(
+            fn () => $capture(FFMpeg::disk('memory')->open('source.mp4'))->quality(2)->save($png),
+            InvalidArgumentException::class,
+            'Only JPEG images accept a quality, because PNG images are lossless.',
+        );
+
+        Process::assertDidntRun(fn (PendingProcess $process) => basename($process->command[0]) === 'ffmpeg');
+        $this->assertWorkspacesAreCleanedUp();
+    }
+
+    public static function imageQualityProvider(): array
+    {
+        return [
+            'frame' => [fn (Media $media) => $media->frame(at: 0.5), 'frame.png'],
+            'frames' => [fn (Media $media) => $media->frames(count: 2), 'frames-%d.png'],
+            'storyboard' => [fn (Media $media) => $media->storyboard(every: 1, columns: 2, rows: 1), 'sheet-%d.png'],
+        ];
+    }
+
+    public function test_real_frame_quality_trades_detail_for_size(): void
+    {
+        $fixture = $this->fixture('detailed.mp4', [
+            '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=10:duration=1', '-c:v', 'libx264', '-threads', '1',
+        ]);
+
+        Storage::disk('memory')->put('detailed.mp4', file_get_contents($fixture));
+
+        $media = FFMpeg::disk('memory')->open('detailed.mp4');
+        $finest = $media->frame(at: 0.5)->quality(1)->get();
+        $coarsest = $media->frame(at: 0.5)->quality(31)->get();
+
+        $this->assertSame([320, 240, IMAGETYPE_JPEG], array_slice(getimagesizefromstring($finest), 0, 3));
+        $this->assertSame([320, 240, IMAGETYPE_JPEG], array_slice(getimagesizefromstring($coarsest), 0, 3));
+        $this->assertGreaterThan(2 * strlen($coarsest), strlen($finest));
+        $this->assertWorkspacesAreCleanedUp();
+    }
+
     public function test_real_frames_return_the_first_frame_after_the_timestamp(): void
     {
         $media = $this->openSparseVideo();

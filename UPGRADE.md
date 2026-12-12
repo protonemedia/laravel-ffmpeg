@@ -263,7 +263,7 @@ PHP-FFMpeg also added its own x264 tuning options, such as `-refs 6` and `-subq 
 | `new CopyFormat` | `video('copy')->audio('copy')` |
 | `setKiloBitrate(2500)` | `video('libx264', bitrate: '2500k')`, plus `twoPass()` to match `X264` |
 | `setAudioKiloBitrate(192)` | `audio('aac', bitrate: '192k')` |
-| `setAudioChannels(1)` | `audioOptions(['-ac', '1'])` |
+| `setAudioChannels(1)` | `audio(channels: 1)` |
 
 PHP-FFMpeg's audio formats wrote only the audio stream. Version 9 decides by the extension instead: an audio-only destination, such as `.mp3`, `.m4a`, `.wav`, `.flac`, or `.ogg`, keeps only the first audio stream, while other destinations also keep the first video stream. For audio in another container, such as `.mp4`, you should call `mapAudio()` or `withoutVideo()`:
 
@@ -281,8 +281,7 @@ $media->export()
 
 // Version 9.x
 $media->export()
-    ->audio('libmp3lame', bitrate: '192k')
-    ->audioOptions(['-ac', '1'])
+    ->audio('libmp3lame', bitrate: '192k', channels: 1)
     ->save('lesson.mp3');
 ```
 
@@ -328,7 +327,8 @@ $export = FFMpeg::open('lesson.mp4')
     ->export()
     ->video('libx264', bitrate: '2500k')
     ->globalOptions(['-filter_threads', '2'])
-    ->outputOptions(['-movflags', '+faststart', '-tune', 'film'])
+    ->fastStart()
+    ->outputOptions(['-tune', 'film'])
     ->metadata('title', 'Lesson');
 
 $arguments = $export->inspect();
@@ -465,7 +465,8 @@ The raw forms of `addFilter()` map to the new `videoFilter()`, `audioFilter()`, 
 | `addFilter('-vf', 'hflip')` or `addFilter(['-vf', 'hflip'])` | `videoFilter('hflip')` |
 | `addFilter('-af', 'volume=0.5')` or `addFilter(['-af', 'volume=0.5'])` | `audioFilter('volume=0.5')` |
 | `addFilter('[0:v][1:v]', 'hstack', '[v]')` | `filterComplex('[0:v][1:v]hstack[v]')` with explicit maps, as in [multiple outputs](#stream-selection-and-output-metadata) |
-| `addFilter(['-movflags', '+faststart'])` and other non-filter options | `outputOptions(['-movflags', '+faststart'])` |
+| `addFilter(['-movflags', '+faststart'])` | `fastStart()` |
+| `addFilter()` with other non-filter options, such as `['-tune', 'film']` | `outputOptions(['-tune', 'film'])` |
 | `addFilter()` and `addLegacyFilter()` in an HLS format callback | `videoFilter()`, `resize()`, and the other filter methods of the `HlsVariant`, as in [HLS exports](#hls-exports) |
 
 Ordinary filters run in registration order. All output video filters run before generated watermark overlays, even filters called after `watermark()`. A one-dimension resize preserves the display aspect ratio, while two explicit dimensions stretch. You should use `contain()` or `cover()` for an exact canvas, as in Laravel's image manipulation. Stream copy rejects filters and accurate clipping. Keyframe cuts can begin before the requested time. Timeline changes omit chapters unless they are explicitly mapped.
@@ -866,7 +867,7 @@ The other frame methods map to these calls:
 | `getFrameFromTimecode(new TimeCode(0, 0, 8, 0))` | `frame(at: 8)` |
 | `accurate()` | none, since `frame()` always seeks accurately |
 | `exportFramesByAmount(5, 320, 180)` | `frames(count: 5)->resize(320, 180)`, or the `frame(at:)` loop below to keep the version 8 times |
-| The quality argument, such as `exportFramesByInterval(2, 640, 360, 5)` | `frames(every: 2)->resize(640, 360)->outputOptions(['-q:v', '5'])` |
+| The quality argument, such as `exportFramesByInterval(2, 640, 360, 5)` | `frames(every: 2)->resize(640, 360)->quality(5)` |
 | `asTimelapseWithFramerate(4)` | `openSequence('sequence/frame_%04d.png', count: 24, framerate: 4)` on the disk selector |
 
 `frames(every:)` and `frames(count:)` take the last frame before the middle of each interval. For example, `frames(every: 2)` on a 30 fps video returns the frames at 0.967, 2.967, and 4.967 seconds, where version 8 returned the frames at 0, 2, and 4 seconds. Version 8's `exportFramesByAmount($count)` took one frame every `(getDurationInSeconds() + 1) / $count` seconds, starting at 0, so `exportFramesByAmount(5)` on a 10-second video returned the frames at 0, 2.2, 4.4, 6.6, and 8.8 seconds. To keep the version 8 times, you may loop over `frame(at:)`:

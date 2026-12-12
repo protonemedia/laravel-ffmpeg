@@ -212,6 +212,19 @@ class CommandCompiler
     }
 
     /**
+     * Remove the given options and their values from validated option tokens.
+     *
+     * @param  list<string>  $flags
+     */
+    public static function withoutOptions(array $tokens, array $flags): array
+    {
+        return collect(self::pairs($tokens))
+            ->reject(fn (array $pair): bool => in_array($pair[0], $flags, true))
+            ->flatMap(fn (array $pair): array => $pair[1] === null ? [$pair[0]] : $pair)
+            ->all();
+    }
+
+    /**
      * Validate only the shape of the given tokens, leaving each option and its value to FFmpeg.
      */
     protected static function unrestrictedOptions(array $tokens, string $scope): array

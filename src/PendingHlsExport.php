@@ -558,6 +558,13 @@ class PendingHlsExport implements Exportable, MeasuresDuration, PackagesArtifact
             $options[] = '+cgop';
         }
 
+        // Apple players only decode HEVC whose sample entry carries the hvc1 tag, while
+        // FFmpeg tags it hev1 by default, so we will tag libx265 video for them.
+        if (($settings['video']['codec'] ?? null) === 'libx265' && ! $settings['omitVideo']) {
+            $options[] = '-tag:v';
+            $options[] = 'hvc1';
+        }
+
         // Each playlist is its own output, and a muxer shifts an output that starts below
         // zero, such as B-frame delay or AAC priming, by its own first timestamp. We will
         // offset every output equally so no muxer shifts one and the clocks stay shared.

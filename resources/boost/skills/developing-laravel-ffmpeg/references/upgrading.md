@@ -35,15 +35,14 @@ FFMpeg::disk('uploads')
     ->open('videos/intro.mov')
     ->export()
     ->video('libx264', bitrate: '1000k')
-    ->audio('aac', bitrate: '128k')
-    ->audioOptions(['-ac', '1'])
+    ->audio('aac', bitrate: '128k', channels: 1)
     ->twoPass()
     ->toDisk('videos')
     ->save('videos/intro.mp4');
 ```
 
 - `setKiloBitrate(1000)` becomes `bitrate: '1000k'` on `video`, and `setAudioKiloBitrate(128)` becomes `bitrate: '128k'` on `audio`.
-- `setAudioChannels(1)` becomes `audioOptions(['-ac', '1'])`.
+- `setAudioChannels(1)` becomes `channels: 1` on `audio`.
 - `(new X264)->setKiloBitrate(0)` encoded one pass without a bitrate, as `video('libx264')` does.
 - `new CopyFormat` becomes `video('copy')->audio('copy')`.
 - `new WebM` becomes `video('libvpx', bitrate: '1000k')->audio('libvorbis', bitrate: '128k')`, in one pass. The package does not check the codecs of a `.webm` output, and FFmpeg's WebM muxer takes VP8, VP9, or AV1 video with Vorbis or Opus audio, so a build without `libvpx` may use `video('libsvtav1', bitrate: '1000k')`, and a build without `libvorbis` the native `vorbis` encoder below.
@@ -66,11 +65,12 @@ FFMpeg::disk('uploads')
 
 ## Raw Options
 
-Raw arguments, such as `addFilter(['-movflags', '+faststart'])`, become `outputOptions`, `videoOptions`, `audioOptions`, or `globalOptions`. Each takes option and value pairs as strings, apart from the `-shortest` flag of `outputOptions`, and only the options the package allows:
+Raw arguments, such as `addFilter(['-tune', 'film'])`, become `outputOptions`, `videoOptions`, `audioOptions`, or `globalOptions`. Each takes option and value pairs as strings, apart from the `-shortest` flag of `outputOptions`, and only the options the package allows:
 
 - `['-strict', '-2']` is rejected, while `['-strict', 'experimental']` works.
 - `['-q:v', 5]` is rejected, while `['-q:v', '5']` works.
 - `['-metadata', 'title=Intro']` is rejected, so call `metadata('title', 'Intro')` instead.
+- `['-movflags', '+faststart']` becomes `fastStart()`, which accepts MP4 and QuickTime destinations.
 - Setting the `restrict_options` config option to `false` lets `outputOptions`, `globalOptions`, and `inputOptions` pass other options as is, apart from those the package sets itself, such as `-i` and `-map`.
 - `beforeSaving()`, which edited the command, and `$media()`, which returned PHP-FFMpeg's media object, have no counterpart, so use the builder methods and the options above.
 
@@ -175,7 +175,7 @@ An export with `output` callbacks throws an `InvalidArgumentException` for root 
 - `accurate()` has no counterpart, because `frame()` always seeks accurately.
 - `exportFramesByInterval(2, 640, 360)` becomes `frames(every: 2)->resize(width: 640, height: 360)`, and `exportFramesByAmount(5, 320, 180)` becomes `frames(count: 5)->resize(width: 320, height: 180)`.
 - `exportTile(fn (TileFactory $factory) => $factory->interval(5)->scale(160, 90)->grid(4, 3)->generateVTT('tiles/intro.vtt'))` becomes `storyboard(every: 5, columns: 4, rows: 3)->resize(width: 160, height: 90)->vtt('tiles/intro.vtt')`.
-- The JPEG quality argument becomes `outputOptions(['-q:v', '5'])`, where a lower value means a higher quality.
+- The JPEG quality argument becomes `quality(5)`, where a lower value means a higher quality.
 
 The `frames` and `storyboard` methods take the frame nearest the middle of each interval, such as about 1, 3, and 5 seconds with `every: 2`, where v8 took the first frame of each interval at 0, 2, and 4 seconds. To keep the v8 times, loop over `frame(at:)`, which runs FFmpeg once per frame:
 
@@ -191,7 +191,7 @@ $duration = $media->probe()
 for ($index = 0; $index * 2 < $duration; $index++) {
     $media->frame(at: $index * 2)
         ->resize(width: 640, height: 360)
-        ->outputOptions(['-q:v', '5'])
+        ->quality(5)
         ->toDisk('images')
         ->save(sprintf('frames/intro-%05d.jpg', $index + 1));
 }
