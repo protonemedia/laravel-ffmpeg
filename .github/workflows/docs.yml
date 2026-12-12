@@ -71,27 +71,17 @@ jobs:
         steps:
             - uses: actions/checkout@v7
 
-            - name: Check out Laravel Go FFmpeg
-              id: go-ffmpeg
-              uses: actions/checkout@v7
-              # The repository is private until its first release. Remove this line once it's public.
-              continue-on-error: true
+            - uses: actions/checkout@v7
               with:
                   repository: protonemedia/laravel-go-ffmpeg
                   path: siblings/laravel-go-ffmpeg
                   persist-credentials: false
 
-            - name: Report the skipped check
-              if: steps.go-ffmpeg.outcome != 'success'
-              run: echo "::warning::protonemedia/laravel-go-ffmpeg isn't readable yet, so the Go examples weren't compiled."
-
             - uses: actions/setup-go@v7
-              if: steps.go-ffmpeg.outcome == 'success'
               with:
                   go-version-file: docs-examples/go/go.mod
                   cache-dependency-path: docs-examples/go/go.sum
 
             - name: Compile the Go examples
-              if: steps.go-ffmpeg.outcome == 'success'
               working-directory: docs-examples/go
               run: go test ./...
