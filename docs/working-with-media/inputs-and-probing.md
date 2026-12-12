@@ -525,7 +525,7 @@ The engine's process limits and the input's staging, transport and credential-re
 
 ## Hardware Acceleration {#hardware-acceleration}
 
-To decode on a GPU, pass input options for the device and choose a compatible encoder. This example decodes and encodes on CUDA while copying the audio.
+To decode on a GPU, choose the hardware accelerator, optionally with a device and the format of the decoded frames, and pick a compatible encoder. PHP and Go name the method `hardwareDecoding` and `HardwareDecoding`, and Rust names it `hardware_decoding`. This example decodes and encodes on CUDA while copying the audio.
 
 ::: code-group
 
@@ -533,9 +533,8 @@ To decode on a GPU, pass input options for the device and choose a compatible en
 use ProtoneMedia\LaravelFFMpeg\Support\FFMpeg;
 
 $gpuInput = FFMpeg::disk('uploads')
-    ->open('lesson.mp4', inputOptions: [
-        '-hwaccel', 'cuda', '-hwaccel_device', '0', '-hwaccel_output_format', 'cuda',
-    ]);
+    ->open('lesson.mp4')
+    ->hardwareDecoding('cuda', device: '0', outputFormat: 'cuda');
 
 $gpuInput->export()
     ->video('h264_nvenc')
@@ -544,16 +543,15 @@ $gpuInput->export()
 ```
 
 ```rust [Laravel Rust]
+use laravel_ffmpeg::HardwareDecoding;
 use laravel_ffmpeg::laravel::DiskPath;
 
 let source = DiskPath::new("uploads", "lesson.mp4")?;
 let destination = DiskPath::new("uploads", "gpu.mp4")?;
 ffmpeg.execute(&source, &destination, |media, target| {
-    let gpu = media.clone().with_input_options([
-        "-hwaccel", "cuda",
-        "-hwaccel_device", "0",
-        "-hwaccel_output_format", "cuda",
-    ])?;
+    let gpu = media.clone().hardware_decoding(
+        HardwareDecoding::new("cuda").device("0").output_format("cuda"),
+    )?;
     gpu.export()
         .video("h264_nvenc")
         .audio("copy")
@@ -579,10 +577,8 @@ if err != nil {
 }
 
 _, err = ffmpeg.From(ctx).Execute(ctx, source, destination, func(media *ffmpeg.Media, target string) (*ffmpeg.ExportResult, error) {
-	gpu, err := media.WithInputOptions(
-		"-hwaccel", "cuda",
-		"-hwaccel_device", "0",
-		"-hwaccel_output_format", "cuda",
+	gpu, err := media.HardwareDecoding(
+		ffmpeg.NewHardwareDecoding("cuda").Device("0").OutputFormat("cuda"),
 	)
 	if err != nil {
 		return nil, err
@@ -599,7 +595,7 @@ _, err = ffmpeg.From(ctx).Execute(ctx, source, destination, func(media *ffmpeg.M
 
 :::
 
-The accepted `-hwaccel` values are `cuda`, `vaapi`, `qsv`, `vulkan`, `videotoolbox`, `d3d11va` and `dxva2`. The `auto` setting is rejected. Filters that expect CPU frames may need an explicit hardware download and format conversion.
+The accepted accelerators are `cuda`, `vaapi`, `qsv`, `vulkan`, `videotoolbox`, `d3d11va` and `dxva2`. The `auto` setting is rejected. Filters that expect CPU frames may need an explicit hardware download and format conversion.
 
 > [!NOTE]
 > Hardware decoding requires a compatible device, decoder, encoder and FFmpeg build. This CUDA example requires an NVIDIA device. There is no automatic CPU fallback.

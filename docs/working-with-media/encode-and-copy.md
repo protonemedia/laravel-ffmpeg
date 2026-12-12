@@ -296,7 +296,7 @@ The encoder preset controls how much work the encoder spends on compression. A f
 
 The default `libx264` pixel format is 8-bit 4:2:0, or `yuv420p`, including for HLS variants and two-pass outputs. This gives browsers and Apple devices a widely supported format even for 10-bit HEVC or 4:2:2 ProRes sources. Other encoders use their own pixel-format negotiation.
 
-To encode 10-bit H.264 for a player that supports the High 10 profile, you may choose `yuv420p10le`.
+To encode 10-bit H.264 for a player that supports the High 10 profile, you may choose `yuv420p10le` as the pixel format. An explicit pixel format replaces the `yuv420p` default.
 
 ::: code-group
 
@@ -304,14 +304,14 @@ To encode 10-bit H.264 for a player that supports the High 10 profile, you may c
 // $media is the opened source.
 $media->export()
     ->video('libx264')
-    ->videoOptions(['-pix_fmt', 'yuv420p10le'])
+    ->pixelFormat('yuv420p10le')
     ->save('lesson-10-bit.mp4');
 ```
 
 ```rust [Laravel Rust]
 media.export()
     .video("libx264")
-    .video_option("pix_fmt", "yuv420p10le")
+    .pixel_format("yuv420p10le")
     .save("lesson-10-bit.mp4")?;
 ```
 
@@ -323,7 +323,7 @@ media.export()
 # func _(media *ffmpeg.Media) error {
 result, err := media.Export().
 	Video("libx264").
-	VideoOption("pix_fmt", "yuv420p10le").
+	PixelFormat("yuv420p10le").
 	Save("lesson-10-bit.mp4")
 # 	_ = result
 # 	return err

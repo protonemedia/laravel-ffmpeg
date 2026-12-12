@@ -134,7 +134,7 @@ To choose a type, pass `vod`, `event` or `live` to PHP's `playlistType`, or pass
 
 ### HEVC and Hardware Encoders {#hevc-and-hardware-encoders}
 
-To encode HEVC video, you may select `libx265` with a constant rate factor. FFmpeg uses the `hvc1` tag to advertise the codec. The PHP example supplies this tag explicitly, and the Rust and Go HLS builders add it for `libx265`.
+To encode HEVC video, you may select `libx265` with a constant rate factor. FFmpeg uses the `hvc1` tag to advertise the codec, and the HLS exporter adds it for `libx265`.
 
 ::: code-group
 
@@ -144,7 +144,6 @@ use ProtoneMedia\LaravelFFMpeg\HlsVariant;
 // $media is the opened lesson video.
 $result = $media->hls()
     ->video('libx265', crf: 28, preset: 'fast')
-    ->outputOptions(['-tag:v', 'hvc1'])
     ->variant('720p', fn (HlsVariant $variant) => $variant->resize(height: 720))
     ->toDisk('streams')
     ->save('lessons/42/master.m3u8');
