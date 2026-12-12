@@ -126,7 +126,10 @@ class S3Test extends TestCase
 
         Storage::disk('s3')->put('uploads/source.mp4', $stream);
 
-        fclose($stream);
+        // Some versions of the S3 client close the stream once the upload finishes.
+        if (is_resource($stream)) {
+            fclose($stream);
+        }
     }
 
     /**
