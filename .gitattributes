@@ -11,3 +11,12 @@
 /phpstan.neon.dist  export-ignore
 /pint.json          export-ignore
 /rector.php         export-ignore
+/docs/.vitepress   export-ignore
+/docs/public       export-ignore
+/docs/package.json export-ignore
+/docs/postcss.config.mjs export-ignore
+/package.json      export-ignore
+/pnpm-lock.yaml    export-ignore
+/pnpm-workspace.yaml export-ignore
+/wrangler.jsonc    export-ignore
+/docs-examples     export-ignore

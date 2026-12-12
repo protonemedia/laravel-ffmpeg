@@ -166,7 +166,7 @@ $public = FFMpeg::openUrl('https://cdn.example.com/lesson.mp4');
 $private = FFMpeg::openUrl($url, headers: ['Authorization' => 'Bearer '.$token], download: true);
 ```
 
-`FFMpeg::openUrl()` uses the same HTTP rules as the disk selector. Downloads use Laravel's Http client with TLS verification and reject redirects. Direct URLs enter the media process arguments, so you should not include reusable credentials in them. See [credential redaction](README.md#credential-redaction) for the redaction rules.
+`FFMpeg::openUrl()` uses the same HTTP rules as the disk selector. Downloads use Laravel's Http client with TLS verification and reject redirects. Direct URLs enter the media process arguments, so you should not include reusable credentials in them. See [credential redaction](https://protone.media/open-source-docs/laravel-ffmpeg/deployment-and-development/configuration-and-security#credential-redaction) for the redaction rules.
 
 With `download: true`, Laravel's Http client downloads the URL once per operation, such as a `probe()` call or an export, so probing before an export downloads the file twice. To download it only once, you may store the file on a disk first and open it from there.
 
@@ -210,7 +210,7 @@ $media = FFMpeg::disk('uploads')
 
 `openRtsp()` returns an `RtspCamera` instance, not a `Media` descriptor for live exports. Its `frame()` method captures a private PNG and then uses the ordinary frame pipeline. The transport is `tcp` or `udp`, and the timeout must be positive and at most 300 seconds. Actual TCP and UDP fixtures pass, but compatibility with arbitrary cameras is not claimed. Camera URLs must be trusted configuration. You should restrict network access and protect the credentials that are visible in process arguments.
 
-Hardware decoding flags passed as validated pairs through `inputOptions:` are input-scoped and are not passed to FFprobe. They do not select an output encoder, generate transfer filters, or provide a CPU fallback. Hardware execution has not been validated here, so you should test your deployed build and GPU separately. See [hardware acceleration](README.md#hardware-acceleration).
+Hardware decoding flags passed as validated pairs through `inputOptions:` are input-scoped and are not passed to FFprobe. They do not select an output encoder, generate transfer filters, or provide a CPU fallback. Hardware execution has not been validated here, so you should test your deployed build and GPU separately. See [hardware acceleration](https://protone.media/open-source-docs/laravel-ffmpeg/working-with-media/inputs-and-probing#hardware-acceleration).
 
 <a name="format-objects"></a>
 ### Format Objects
@@ -476,7 +476,7 @@ You should use `frameRate()`, `flipHorizontally()`, `flipVertically()`, `graysca
 
 You should use `drawText()` and `burnSubtitles()` for staged fonts, literal text, and subtitle files. Watermark images are edited inside the `watermark()` callback.
 
-You may use `lut3d($look)` with a `Media` descriptor for a privately staged LUT. In each `output()` callback, call `lut3d($look)->resize(...)` to configure that output independently. The helper does not share LUT processing or generate a `split`. You should keep raw `resource()` and `filterComplex()` graphs when you need to apply a LUT once before splitting it into outputs. See the [composition example](README.md#compose-multiple-inputs-and-outputs).
+You may use `lut3d($look)` with a `Media` descriptor for a privately staged LUT. In each `output()` callback, call `lut3d($look)->resize(...)` to configure that output independently. The helper does not share LUT processing or generate a `split`. You should keep raw `resource()` and `filterComplex()` graphs when you need to apply a LUT once before splitting it into outputs. See the [composition example](https://protone.media/open-source-docs/laravel-ffmpeg/transforming-media/compose-multiple-inputs-and-outputs).
 
 <a name="watermarks"></a>
 ### Watermarks
@@ -635,7 +635,7 @@ Mixing selects the first audio track from each input and the primary's first mot
 
 The default `normalize: false` adds the weighted signals and can clip. With original audio present, `normalize: true` divides both padded branches equally by two, without changing the gain when a track ends. This is not loudness normalization.
 
-Both inputs require finite positive durations, and the added input requires audio. Video primaries require known zero container and video origins and a known nonnegative original-audio origin. Looping URL audio requires `openUrl($url, download: true)`. The builder supports one output and rejects maps, custom graphs, watermarks, clips, and two-pass encoding, so you should save a clip first if needed. See [audio mixing](README.md#mix-audio-and-add-background-music) for more examples.
+Both inputs require finite positive durations, and the added input requires audio. Video primaries require known zero container and video origins and a known nonnegative original-audio origin. Looping URL audio requires `openUrl($url, download: true)`. The builder supports one output and rejects maps, custom graphs, watermarks, clips, and two-pass encoding, so you should save a clip first if needed. See [audio mixing](https://protone.media/open-source-docs/laravel-ffmpeg/transforming-media/mix-audio-and-add-background-music) for more examples.
 
 <a name="playback-speed-and-gifs"></a>
 ### Playback Speed and GIFs
@@ -1033,7 +1033,7 @@ $lesson->hls_playback = $animated->playbackForVariants(['720p'])
 
 An animated GIF plays once and then holds its final frame. You may call `loop()` on the watermark to repeat it for the whole video, whatever loop count the GIF embeds. Watermark images reject input options such as `-ignore_loop`. All ordinary filters, including variant resizing, precede overlays. `playbackForVariants()` requires nonempty, unique, known variant names and retains their required rendition, initialization, and key dependencies. Protected responses filter the master declarations without changing Storage files. You should authorize the selected inventory before issuing URLs; public disk URLs bypass this selection.
 
-To combine completed presentations for the same timeline, see [`PendingHlsMerge`](README.md#combine-completed-hls-presentations). It writes only a fresh, version-suffixed master, not new media. Inputs need trusted v9 inventories, disjoint destinations, compatible VOD clocks and packaging, and a common media disk. Its result owns only the new master. Borrowed media stays owned by the source inventories, so you should retain application reference counts before deletion.
+To combine completed presentations for the same timeline, see [`PendingHlsMerge`](https://protone.media/open-source-docs/laravel-ffmpeg/streaming/combine-completed-hls-presentations). It writes only a fresh, version-suffixed master, not new media. Inputs need trusted v9 inventories, disjoint destinations, compatible VOD clocks and packaging, and a common media disk. Its result owns only the new master. Borrowed media stays owned by the source inventories, so you should retain application reference counts before deletion.
 
 <a name="hls-playlists-and-protected-playback"></a>
 ### HLS Playlists and Protected Playback
@@ -1076,7 +1076,7 @@ To clean up an old same-disk presentation, you may call `playlist($path)->delete
 
 For protected Laravel playback, you should replace handwritten playlist and key routes with `Support\Hls`. Persist `$result->playback()->toArray()` from the root export result in the lesson's JSON column with an `array` cast for the full presentation. A variant's `playback()` also retains its needed private-key references internally, while its `files()` still excludes shared key files. Restore the inventory with `Http\HlsPresentation::fromArray($lesson->hls_playback)` in the definition's resolver.
 
-Register `Hls::define()` in a service provider with a mandatory authorization callback, such as `fn (Lesson $lesson) => Gate::authorize('view', $lesson)`. You should register `Route::model('lesson', Lesson::class)` explicitly, since Laravel does not infer model bindings from definition callbacks. Register `Hls::routes()` in your routes file, then issue `Hls::url(..., expires: now()->addMinutes(10))` from an authorized endpoint. Follow the [complete protected playback setup](README.md#serve-protected-hls-with-laravel).
+Register `Hls::define()` in a service provider with a mandatory authorization callback, such as `fn (Lesson $lesson) => Gate::authorize('view', $lesson)`. You should register `Route::model('lesson', Lesson::class)` explicitly, since Laravel does not infer model bindings from definition callbacks. Register `Hls::routes()` in your routes file, then issue `Hls::url(..., expires: now()->addMinutes(10))` from an authorized endpoint. Follow the [complete protected playback setup](https://protone.media/open-source-docs/laravel-ffmpeg/streaming/serve-protected-hls-with-laravel).
 
 Routes default to the `['web', 'auth']` middleware and support route caching. Definition and application configuration closures are not cached route actions. You may replace the middleware with `['api', 'auth:sanctum']` if Sanctum is installed. Deliberate bearer-URL playback can use `['web']` only with authorized URL issuance. There is no automatic global authentication in signed-only mode. URLs are bearer credentials, and the definition's authorization callback remains mandatory on every request.
 
@@ -1268,6 +1268,6 @@ You should store uploads on durable named disks before dispatch. Workers need ma
 
 Hard worker kills cannot run PHP cleanup, so you should configure safe retention for stale private workspaces as well as published artifacts. A recovered retry does not clean an interrupted attempt's workspace.
 
-For independent HLS groups, `queued(parallel: true)` uses a Laravel batch and a final publication job. Shared rendition groups remain together. The versioned final master follows `mergeHls()`, but the export owns the files of its parts. You should persist the event's actual playback inventory rather than constructing a filename. Keep part artifacts and batch records until finalization finishes. Use a chain rather than nesting a parallel workflow inside another batch. See the [queue examples](README.md#queue-conversions) for retry, result, and retention details.
+For independent HLS groups, `queued(parallel: true)` uses a Laravel batch and a final publication job. Shared rendition groups remain together. The versioned final master follows `mergeHls()`, but the export owns the files of its parts. You should persist the event's actual playback inventory rather than constructing a filename. Keep part artifacts and batch records until finalization finishes. Use a chain rather than nesting a parallel workflow inside another batch. See the [queue examples](https://protone.media/open-source-docs/laravel-ffmpeg/running-exports/queue-conversions) for retry, result, and retention details.
 
-See the [README](README.md) for executable API examples.
+See the [documentation](https://protone.media/open-source-docs/laravel-ffmpeg) for executable API examples.

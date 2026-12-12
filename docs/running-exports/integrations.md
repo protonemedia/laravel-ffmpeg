@@ -112,7 +112,7 @@ Each `files` entry contains `disk`, `path`, `size`, `role`, and `owned` keys. Pr
 > [!WARNING]
 > Keep receipts and inventories private and generate authorized delivery URLs when they are requested. Do not persist expiring signed URLs as file identity.
 
-The [tested application fixture](../tests/IntegrationRecipeTest.php) provides a small schema, a synchronous receipt listener, transactional stale-result checks, reconciliation, and ownership-aware cleanup. Its `RecipeInventory` class is application example code rather than a package API, so rename the tables and disks to match your application and use a shared durable disk instead of the test's `Storage::fake()` disks.
+The [tested application fixture](https://github.com/protonemedia/laravel-ffmpeg/blob/main/tests/IntegrationRecipeTest.php) provides a small schema, a synchronous receipt listener, transactional stale-result checks, reconciliation, and ownership-aware cleanup. Its `RecipeInventory` class is application example code rather than a package API, so rename the tables and disks to match your application and use a shared durable disk instead of the test's `Storage::fake()` disks.
 
 <a name="recover-when-persistence-fails"></a>
 ### Recovering When Persistence Fails
@@ -206,7 +206,7 @@ Check the source and profile versions before expensive work and again when apply
 
 The `inspect` method lets you assert profile options without storage access or processes, `Bus::fake()` lets you assert dispatch and job metadata rather than encoding success, and `Storage::fake()` covers input staging, publication, receipts, and cleanup assertions.
 
-For application-policy tests, you may call `FFMpeg::fake()`, which answers every probe and writes placeholder outputs, so exports publish their files and dispatch their events without FFmpeg binaries. Do not fake the completion event in listener tests. See [Testing Your Application](../README.md#testing-your-application) for describing inputs, simulating failures, and asserting exports.
+For application-policy tests, you may call `FFMpeg::fake()`, which answers every probe and writes placeholder outputs, so exports publish their files and dispatch their events without FFmpeg binaries. Do not fake the completion event in listener tests. See [Testing Your Application](/deployment-and-development/testing-your-application) for describing inputs, simulating failures, and asserting exports.
 
 You may run the complete fixture without FFmpeg binaries:
 

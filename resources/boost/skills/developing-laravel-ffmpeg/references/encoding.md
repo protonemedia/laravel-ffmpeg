@@ -225,7 +225,7 @@ FFMpeg::disk('uploads')
     ->save('videos/english.mkv');
 ```
 
-An audio-only destination, such as an `.mp3`, `.m4a`, `.wav`, `.flac`, or `.ogg` file, selects only the first audio stream, which must exist, and ignores video settings. Audio in another container, such as `.mp4`, needs `mapAudio()`. Subtitles and cover art need explicit maps, such as `map('0:s:0')`. The `videoStream`, `audioStream`, `coverArt`, and `withoutMetadata` methods are covered in the README's "Selecting Tracks and Metadata" section.
+An audio-only destination, such as an `.mp3`, `.m4a`, `.wav`, `.flac`, or `.ogg` file, selects only the first audio stream, which must exist, and ignores video settings. Audio in another container, such as `.mp4`, needs `mapAudio()`. Subtitles and cover art need explicit maps, such as `map('0:s:0')`. The `videoStream`, `audioStream`, `coverArt`, and `withoutMetadata` methods are covered in `docs/working-with-media/tracks-and-metadata.md`.
 
 ## Changing Playback Speed
 
@@ -298,4 +298,4 @@ FFMpeg::disk('uploads')
     ->save();
 ```
 
-For a hand-written filter graph, the `addInput` method returns the input's index for `filterComplex`, and each output needs explicit maps. The README's "Custom Filter Graphs" section shows the full pattern.
+For a hand-written filter graph, the `addInput` method returns the input's index for `filterComplex`, and each output needs explicit maps. The "Custom Filter Graphs" section of `docs/transforming-media/compose-multiple-inputs-and-outputs.md` shows the full pattern.
