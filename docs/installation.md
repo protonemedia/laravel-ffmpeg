@@ -22,7 +22,7 @@ laravel-ffmpeg = "0.3.0-beta.1"
 ```
 
 ```bash [Laravel Go]
-go get github.com/protonemedia/laravel-go-ffmpeg@v0.1.0-beta.1
+go get github.com/protonemedia/laravel-go-ffmpeg@v0.1.0-beta.3
 ```
 
 :::
