@@ -180,7 +180,7 @@ func (l Lesson) PlaybackInventory() *ffmpeg.DiskInventory {
 
 The Rust route binds the model once per signed request using its configured route key. The policy and inventory accessor receive that same lesson. A missing lesson or an authorized lesson awaiting publication returns 404. For a custom Rust inventory service, implement `PlaybackSource` and register it in the container.
 
-Go has no trait for route binding, so `ffmpeg.ModelPlayback` takes the function that loads the lesson, such as `model.FromRoute[models.Lesson]`, and runs it once per signed request. A missing lesson or one awaiting publication returns 404 there too. For a custom Go inventory service, implement `ffmpeg.PlaybackSource` and pass it to `ffmpeg.StaticPlayback`, or write a resolver function of your own.
+Go has no trait for route binding, so `ffmpeg.ModelPlayback` takes the function that loads the lesson, such as `model.FromRoute[models.Lesson]`, and runs it once per signed request. `model.FromRoute` reads the `{lesson}` parameter, which it names after the model. You may pass another parameter name as the second argument to `ffmpeg.ModelPlayback`. A missing lesson or one awaiting publication returns 404 there too. For a custom Go inventory service, implement `ffmpeg.PlaybackSource` and pass it to `ffmpeg.StaticPlayback`, or write a resolver function of your own.
 
 ### Mounting the Route
 
@@ -227,7 +227,7 @@ func Options() laravel.Options {
 		Routes: laravel.Routes{
 			Web: func(route *routing.Router, _ *config.Config) {
 				ffmpeg.PlaybackRoutes(route, "/lessons/{lesson}/hls",
-					ffmpeg.ModelPlayback(model.FromRoute[models.Lesson], "lesson"),
+					ffmpeg.ModelPlayback(model.FromRoute[models.Lesson]),
 				).Name("lessons.hls")
 			},
 		},
