@@ -5,7 +5,7 @@ Install matching releases of FFmpeg and FFprobe, version 9.0 or later. Include t
 | Requirement | Laravel PHP | Laravel Rust | Laravel Go |
 | --- | --- | --- | --- |
 | Language | PHP 8.4 or later in the 8.x series, with the DOM extension | Rust 1.99 or later | Go 1.27 or later |
-| Framework | Laravel 13.44.1 or later in the 13.x series | Version 0.3.0 or later in the 0.3 series of the [laravel-rust crate](https://crates.io/crates/laravel-rust) | Version 0.3.0 or later in the 0.3 series of [go.laravel.com](https://go.laravel.com) |
+| Framework | Laravel 13.44.1 or later in the 13.x series | Version 0.3.0 or later in the 0.3 series of the [laravel-rust crate](https://crates.io/crates/laravel-rust) | Version 0.4.0 or later in the 0.4 and 0.5 series of [go.laravel.com](https://go.laravel.com) |
 | Package manager | Composer | Cargo | Go modules |
 
 Add Laravel FFmpeg to your application.
@@ -31,7 +31,7 @@ go get github.com/protonemedia/laravel-go-ffmpeg@v0.1.0-beta.1
 
 Composer discovers the PHP service provider and facade. Applications on Laravel 9 through 12 may install [version 8](https://github.com/protonemedia/laravel-ffmpeg/tree/8.x). Cargo enables the `laravel` feature by default, including the service provider, disks, queues, and signed playback routes. For synchronous processing outside Laravel, you may set `default-features = false` on the dependency.
 
-**FFmpeg for Laravel Go is in beta.** The module works with go.laravel.com 0.3.0 and the newest 0.3 release, which CI tests. `go get` lists the module as `// indirect` in `go.mod` until your code imports it. Add the package to `bootstrap/app.go` before you run `go mod tidy`, because `go mod tidy` removes a module that no code imports. A Go program outside Laravel may use `ffmpeg.NewEngine()` for synchronous processing without the package.
+**FFmpeg for Laravel Go is in beta.** The module works with go.laravel.com 0.4 and 0.5. CI tests 0.4.0 and the newest release. `go get` lists the module as `// indirect` in `go.mod` until your code imports it. Add the package to `bootstrap/app.go` before you run `go mod tidy`, because `go mod tidy` removes a module that no code imports. A Go program outside Laravel may use `ffmpeg.NewEngine()` for synchronous processing without the package.
 
 ## Publishing the Configuration {#publishing-the-configuration}
 
