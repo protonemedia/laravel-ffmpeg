@@ -6,7 +6,7 @@ Laravel FFmpeg uses the same media concepts in every language. Open an input, co
 
 | Task | Laravel PHP | Laravel Rust | Laravel Go |
 | --- | --- | --- | --- |
-| Install | Require `pbmedia/laravel-ffmpeg` with Composer | Add `laravel-ffmpeg = "0.2.0-beta.1"` to your Cargo dependencies. | Run `go get github.com/protonemedia/laravel-go-ffmpeg@v0.1.0-beta.1`. |
+| Install | Require `pbmedia/laravel-ffmpeg` with Composer | Add `laravel-ffmpeg = "0.3.0-beta.1"` to your Cargo dependencies. | Run `go get github.com/protonemedia/laravel-go-ffmpeg@v0.1.0-beta.1`. |
 | Configure | Composer discovers the provider and facade. Publish `config/laravel-ffmpeg.php` to change the defaults. | Register `FfmpegServiceProvider` and configure the typed `LaravelConfig` section. | Add `ffmpeg.New()` to `Packages` in `bootstrap/app.go`. Change its `LaravelConfig` in the function you pass to `ffmpeg.New`. |
 | Open a file | Use the `FFMpeg` facade. The `open` method reads from the default disk, and `disk` selects a named disk. | Start an encode with `Ffmpeg::from_default` or `Ffmpeg::from_disk`. Use `Ffmpeg::open` for a local path. | Start an encode with the `FromDefault` or `FromDisk` method of `ffmpeg.From(ctx)`. Use `ffmpeg.NewEngine().Open` for a local path. |
 | Publish | The `save` method writes to the input disk or the application default. The `toDisk` method selects another disk. | The `to` method keeps an encode on its input disk. Choose another disk with `to_disk`, then call `run` or `queue`. The local `Media` API writes with `save`. | The `To` method keeps an encode on its input disk. Choose another disk with `ToDisk`, then call `Run` or `Queue`. The local `Media` API writes with `Save`. |
