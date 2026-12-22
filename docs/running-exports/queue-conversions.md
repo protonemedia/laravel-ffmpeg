@@ -81,7 +81,7 @@ func QueueEncode(ctx context.Context) (queue.JobID, error) {
 
 PHP's `queued` method prepares the conversion, `configureJob` customizes its job, and `save` returns Laravel's `PendingDispatch`. The export ID is available before dispatch and travels with the completion event.
 
-In Rust, `plan.queue().await?` uses the configured queue. Call `plan.dispatch()` to choose a connection, queue, or delay. Use `into_job` when a chain or batch needs the job itself. A dispatch inside a database transaction waits for commit. Keep its job ID to look up the receipt.
+In Rust, `plan.queue().await?` uses the configured queue and returns the job ID. Call `plan.dispatch()` to choose a connection, queue, or delay. Awaiting it returns Laravel's `Option<JobId>`, which is always `Some` because export jobs aren't unique. Use `into_job` when a chain or batch needs the job itself. A dispatch inside a database transaction waits for commit. Keep its job ID to look up the receipt.
 
 In Go, call `Queue` on the `*ffmpeg.DiskExport` to use the configured queue. To choose a connection, queue, or delay, pass the job from its `Job` method to `queue.OnConnection`, or add it to a `queue.NewChain` or batch. The returned `queue.JobID` looks up the receipt.
 
